@@ -147,24 +147,6 @@ WHERE PromotionName IN (N'Aggregator-STL-Equity Release',N'Aggregator-NSTL-Equit
     N'Aggregator-GHP-Equity Release')
   AND UpdatedBy IS NULL;
 
-UPDATE PromotionSource
-SET [Status]=CASE WHEN PromotionConfig.IsEnabled=1 THEN N'A' ELSE N'D' END
-FROM dbo.FRM_gnarr PromotionSource
-CROSS APPLY
-(
-    SELECT TOP (1) Config.IsEnabled
-    FROM dbo.LEAD_ARR_FEE_PROMOTION_CONFIG Config
-    WHERE REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Config.PromotionName)),NCHAR(8209),N'-'),
-        NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
-        =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(CONVERT(NVARCHAR(200),PromotionSource.[Value]))),NCHAR(8209),N'-'),
-            NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
-    ORDER BY Config.UpdatedOn DESC,Config.PromotionName
-) PromotionConfig
-WHERE UPPER(LTRIM(RTRIM(PromotionSource.Code)))=N'LEAD_PROMOTION'
-  AND NULLIF(LTRIM(RTRIM(CONVERT(NVARCHAR(200),PromotionSource.[Value]))),N'') IS NOT NULL
-  AND ISNULL(CONVERT(NVARCHAR(10),PromotionSource.[Status]),N'')
-      <>CASE WHEN PromotionConfig.IsEnabled=1 THEN N'A' ELSE N'D' END;
-
 DECLARE @LegacyRatePromotions TABLE (PromotionName NVARCHAR(200) NOT NULL PRIMARY KEY);
 INSERT @LegacyRatePromotions(PromotionName) VALUES
     (N'ARADA Promotion'),(N'DEYAAR Promotion'),(N'Bloom Holding Promotion'),(N'Dubai South Properties Promotion');
@@ -695,11 +677,15 @@ SELECT Source.PromotionName,Source.PromotionKey,Source.SourcePromotionValue,Mast
     Master.UpdatedBy_user AS MasterUpdatedBy,Master.Updatedon_Date AS MasterUpdatedOn,
     Effective.IsEnabled,
     CASE WHEN Effective.IsEnabled=1 THEN N'A' ELSE N'I' END AS EffectiveStatus,
+    Configuration.IsEnabled AS ConfigIsEnabled,
+    CASE WHEN Configuration.IsEnabled=1 THEN N'A'
+         WHEN Configuration.IsEnabled=0 THEN N'I' END AS ConfigStatus,
     ISNULL(Configuration.UseMasterDiscount,CASE WHEN Master.SRNO IS NULL THEN CONVERT(BIT,0) ELSE CONVERT(BIT,1) END) AS UseMasterDiscount,
     ISNULL(Configuration.SkipMinFee,0) AS SkipMinFee,
     ISNULL(Configuration.SkipMaxFee,0) AS SkipMaxFee,
     Configuration.LookupProductType,Configuration.LookupProductSubType,
     Configuration.UpdatedBy AS ConfigUpdatedBy,Configuration.UpdatedOn AS ConfigUpdatedOn,
+    Source.SourceStatus AS PromotionStatus,
     Source.SourceStatus
 FROM PromotionSource Source
 OUTER APPLY
@@ -817,13 +803,15 @@ BEGIN
     BEGIN
         SELECT SRNO,PromotionName,PromotionKey,SourcePromotionValue,MasterPromotionName,DiscountPerc,StartDate,EndDate,
             MasterStatus,MasterCreatedBy,MasterCreatedOn,MasterUpdatedBy,MasterUpdatedOn,
-            IsEnabled,EffectiveStatus AS Status,UseMasterDiscount,SkipMinFee,SkipMaxFee,
-            LookupProductType,LookupProductSubType,ConfigUpdatedBy,ConfigUpdatedOn,SourceStatus
+            IsEnabled,ConfigIsEnabled,ConfigStatus,PromotionStatus,UseMasterDiscount,SkipMinFee,SkipMaxFee,
+            LookupProductType,LookupProductSubType,ConfigUpdatedBy,ConfigUpdatedOn
         FROM dbo.vw_LeadFeePromotionMaster
         WHERE (NULLIF(@Search,N'') IS NULL OR PromotionName LIKE N'%' + @Search + N'%'
             OR PromotionKey LIKE N'%' + @Search + N'%')
           AND (NULLIF(@PromotionName,N'') IS NULL OR PromotionKey=@PromotionName)
-          AND (NULLIF(@Status,N'') IS NULL OR EffectiveStatus=@Status)
+          AND (NULLIF(@Status,N'') IS NULL
+            OR (@Status='A' AND ConfigIsEnabled=1)
+            OR (@Status='I' AND ConfigIsEnabled=0))
           AND (@FromDate IS NULL OR StartDate >= @FromDate)
           AND (@ToDate IS NULL OR StartDate < DATEADD(DAY,1,@ToDate))
         ORDER BY PromotionName, SRNO;
@@ -963,8 +951,8 @@ BEGIN
         ELSE
             SELECT SRNO,PromotionName,PromotionKey,SourcePromotionValue,MasterPromotionName,DiscountPerc,StartDate,EndDate,
                 MasterStatus,MasterCreatedBy,MasterCreatedOn,MasterUpdatedBy,MasterUpdatedOn,
-                IsEnabled,EffectiveStatus AS Status,UseMasterDiscount,SkipMinFee,SkipMaxFee,
-                LookupProductType,LookupProductSubType,ConfigUpdatedBy,ConfigUpdatedOn,SourceStatus
+                IsEnabled,ConfigIsEnabled,ConfigStatus,PromotionStatus,UseMasterDiscount,SkipMinFee,SkipMaxFee,
+                LookupProductType,LookupProductSubType,ConfigUpdatedBy,ConfigUpdatedOn
             FROM dbo.vw_LeadFeePromotionMaster WHERE SRNO=@SRNO;
     END
     ELSE IF @MasterType = 'C'
@@ -1038,7 +1026,8 @@ GO
     AS
     BEGIN
         SET NOCOUNT ON;
-        SELECT COALESCE(PromotionRule.RuleDescription,CONVERT(NVARCHAR(500),PromotionRule.RuleCode)) AS RuleDescription,
+        SELECT PromotionRule.RuleId,
+            COALESCE(PromotionRule.RuleDescription,CONVERT(NVARCHAR(500),PromotionRule.RuleCode)) AS RuleDescription,
             PromotionRule.RuleCode,PromotionRule.RuleSequence,PromotionRule.RuleStage,
             PromotionRule.RuleType,PromotionRule.TargetField,PromotionRule.AmountBasis,
             PromotionRule.RuleValue,PromotionRule.MinimumFee,PromotionRule.MaximumFee,
@@ -1158,7 +1147,8 @@ BEGIN
         IF @NewValues.exist('/Record/PromotionKey[1]')=1
         BEGIN
             DECLARE @PackagePromotionKey NVARCHAR(200),@PackagePromotionName NVARCHAR(200),
-                @PackageEnabledText NVARCHAR(10),@PackageUseMasterText NVARCHAR(10),
+                @PackageEnabledText NVARCHAR(10),@PackagePromotionStatusText NVARCHAR(10),
+                @PackageUseMasterText NVARCHAR(10),
                 @PackageSkipMinText NVARCHAR(10),@PackageSkipMaxText NVARCHAR(10),
                 @PackageLookupProductType NVARCHAR(300),@PackageLookupProductSubType NVARCHAR(300),
                 @PackageCurrentSRNO INT,@PackageConfigExists BIT,@PackageExpectedName NVARCHAR(200),
@@ -1171,6 +1161,7 @@ BEGIN
             SET @StartDateText=LTRIM(RTRIM(@NewValues.value('string((/Record/StartDate)[1])','NVARCHAR(30)')));
             SET @EndDateText=LTRIM(RTRIM(@NewValues.value('string((/Record/EndDate)[1])','NVARCHAR(30)')));
             SET @PackageEnabledText=LTRIM(RTRIM(@NewValues.value('string((/Record/IsEnabled)[1])','NVARCHAR(10)')));
+            SET @PackagePromotionStatusText=NULLIF(LTRIM(RTRIM(@NewValues.value('string((/Record/PromotionStatus)[1])','NVARCHAR(10)'))),N'');
             SET @PackageUseMasterText=LTRIM(RTRIM(@NewValues.value('string((/Record/UseMasterDiscount)[1])','NVARCHAR(10)')));
             SET @PackageSkipMinText=LTRIM(RTRIM(@NewValues.value('string((/Record/SkipMinFee)[1])','NVARCHAR(10)')));
             SET @PackageSkipMaxText=LTRIM(RTRIM(@NewValues.value('string((/Record/SkipMaxFee)[1])','NVARCHAR(10)')));
@@ -1180,6 +1171,7 @@ BEGIN
             IF NULLIF(@PackagePromotionKey,N'') IS NULL OR NULLIF(@PackagePromotionName,N'') IS NULL
                 OR @PackageEnabledText NOT IN ('0','1') OR @PackageUseMasterText NOT IN ('0','1')
                 OR @PackageSkipMinText NOT IN ('0','1') OR @PackageSkipMaxText NOT IN ('0','1')
+                OR @PackagePromotionStatusText IS NULL OR @PackagePromotionStatusText NOT IN ('A','D')
                 OR @Status NOT IN ('A','I')
                 OR (@PackageLookupProductType IS NULL AND @PackageLookupProductSubType IS NOT NULL)
                 OR (@PackageLookupProductType IS NOT NULL AND @PackageLookupProductSubType IS NULL)
@@ -1198,6 +1190,123 @@ BEGIN
             IF ISNULL(@TargetSRNO,0)<>ISNULL(@PackageCurrentSRNO,0)
                 THROW 51709, 'The promotion package changed after it was selected. Refresh and retry.', 1;
 
+            IF @NewValues.exist('/Record/FeeLimits[1]')=1
+            BEGIN
+                DECLARE @PackageFeeLimitInput TABLE
+                (
+                    RuleIdText NVARCHAR(20) NOT NULL,
+                    MinimumFeeText NVARCHAR(50) NULL,
+                    MaximumFeeText NVARCHAR(50) NULL
+                );
+                DECLARE @PackageFeeLimitValues TABLE
+                (
+                    RuleId INT NOT NULL PRIMARY KEY,
+                    MinimumFee DECIMAL(20,2) NULL,
+                    MaximumFee DECIMAL(20,2) NULL
+                );
+                DECLARE @PackageFeeLimitCount INT;
+
+                INSERT @PackageFeeLimitInput(RuleIdText,MinimumFeeText,MaximumFeeText)
+                SELECT
+                    LTRIM(RTRIM(FeeLimitNode.value('string((RuleId)[1])','NVARCHAR(20)'))),
+                    NULLIF(LTRIM(RTRIM(FeeLimitNode.value('string((MinimumFee)[1])','NVARCHAR(50)'))),N''),
+                    NULLIF(LTRIM(RTRIM(FeeLimitNode.value('string((MaximumFee)[1])','NVARCHAR(50)'))),N'')
+                FROM @NewValues.nodes('/Record/FeeLimits/Rule') AS FeeLimitList(FeeLimitNode);
+
+                IF EXISTS
+                (
+                    SELECT 1 FROM @PackageFeeLimitInput
+                    WHERE NULLIF(RuleIdText,N'') IS NULL OR RuleIdText LIKE N'%[^0-9]%'
+                       OR RuleIdText NOT LIKE N'%[1-9]%'
+                       OR LEN(RuleIdText)>10
+                       OR (LEN(RuleIdText)=10 AND RuleIdText>N'2147483647')
+                       OR (MinimumFeeText IS NOT NULL AND
+                           (MinimumFeeText LIKE N'%[^0-9.]%' OR MinimumFeeText NOT LIKE N'%[0-9]%'
+                            OR LEFT(MinimumFeeText,1) NOT LIKE N'[0-9]' OR MinimumFeeText LIKE N'%.%.%'
+                            OR (CHARINDEX(N'.',MinimumFeeText)>0 AND
+                                (CHARINDEX(N'.',MinimumFeeText)=LEN(MinimumFeeText)
+                                 OR LEN(MinimumFeeText)-CHARINDEX(N'.',MinimumFeeText)>2
+                                 OR CHARINDEX(N'.',MinimumFeeText)>19))
+                            OR (CHARINDEX(N'.',MinimumFeeText)=0 AND LEN(MinimumFeeText)>18)))
+                       OR (MaximumFeeText IS NOT NULL AND
+                           (MaximumFeeText LIKE N'%[^0-9.]%' OR MaximumFeeText NOT LIKE N'%[0-9]%'
+                            OR LEFT(MaximumFeeText,1) NOT LIKE N'[0-9]' OR MaximumFeeText LIKE N'%.%.%'
+                            OR (CHARINDEX(N'.',MaximumFeeText)>0 AND
+                                (CHARINDEX(N'.',MaximumFeeText)=LEN(MaximumFeeText)
+                                 OR LEN(MaximumFeeText)-CHARINDEX(N'.',MaximumFeeText)>2
+                                 OR CHARINDEX(N'.',MaximumFeeText)>19))
+                            OR (CHARINDEX(N'.',MaximumFeeText)=0 AND LEN(MaximumFeeText)>18)))
+                )
+                    THROW 51708, 'Fee limit rule IDs and Min/Max values are invalid.', 1;
+                IF EXISTS
+                (
+                    SELECT CAST(RuleIdText AS INT)
+                    FROM @PackageFeeLimitInput
+                    GROUP BY CAST(RuleIdText AS INT)
+                    HAVING COUNT(*)>1
+                )
+                    THROW 51708, 'A fee limit rule was submitted more than once.', 1;
+
+                INSERT @PackageFeeLimitValues(RuleId,MinimumFee,MaximumFee)
+                SELECT CAST(RuleIdText AS INT),
+                    CAST(MinimumFeeText AS DECIMAL(20,2)),
+                    CAST(MaximumFeeText AS DECIMAL(20,2))
+                FROM @PackageFeeLimitInput;
+                IF EXISTS
+                    (SELECT 1 FROM @PackageFeeLimitValues
+                     WHERE MinimumFee IS NOT NULL AND MaximumFee IS NOT NULL AND MinimumFee>MaximumFee)
+                    THROW 51708, 'Minimum fee must not exceed maximum fee.', 1;
+
+                SELECT @PackageFeeLimitCount=COUNT(*)
+                FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+                CROSS JOIN dbo.vw_LeadFeePromotionMaster Promotion
+                WHERE Promotion.PromotionKey=@PackagePromotionKey
+                  AND PromotionRule.RuleType='FEE_LIMITS'
+                  AND
+                  (
+                    REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                        NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=Promotion.PromotionKey
+                    OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                        NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                        =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.PromotionName)),NCHAR(8209),N'-'),
+                            NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                    OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                        NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                        =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.MasterPromotionName)),NCHAR(8209),N'-'),
+                            NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                  );
+                IF @PackageFeeLimitCount<>(SELECT COUNT(*) FROM @PackageFeeLimitValues)
+                    THROW 51709, 'The fee limit rules changed. Refresh and retry.', 1;
+                IF EXISTS
+                (
+                    SELECT 1
+                    FROM @PackageFeeLimitValues Requested
+                    WHERE NOT EXISTS
+                    (
+                        SELECT 1
+                        FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+                        CROSS JOIN dbo.vw_LeadFeePromotionMaster Promotion
+                        WHERE Promotion.PromotionKey=@PackagePromotionKey
+                          AND PromotionRule.RuleId=Requested.RuleId
+                          AND PromotionRule.RuleType='FEE_LIMITS'
+                          AND
+                          (
+                            REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=Promotion.PromotionKey
+                            OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                                =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.PromotionName)),NCHAR(8209),N'-'),
+                                    NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                            OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                                =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.MasterPromotionName)),NCHAR(8209),N'-'),
+                                    NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                          )
+                    )
+                )
+                    THROW 51709, 'A fee limit rule does not belong to this promotion.', 1;
+            END;
+
             SET @PackageConfigExists=CASE WHEN EXISTS
             (
                 SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_CONFIG
@@ -1206,9 +1315,35 @@ BEGIN
             ) THEN 1 ELSE 0 END;
             SET @Operation=CASE WHEN ISNULL(@PackageCurrentSRNO,0)>0 OR @PackageConfigExists=1 THEN 'U' ELSE 'I' END;
             SET @MasterKey=N'P|' + @PackagePromotionKey;
-            SELECT @OldValues=(SELECT * FROM dbo.vw_LeadFeePromotionMaster
-                WHERE PromotionKey=@PackagePromotionKey
-                FOR XML PATH('Record'),ELEMENTS XSINIL,TYPE);
+            SELECT @OldValues=
+            (
+                SELECT Promotion.*,
+                    (
+                        SELECT PromotionRule.RuleId,
+                            COALESCE(PromotionRule.RuleDescription,CONVERT(NVARCHAR(500),PromotionRule.RuleCode)) AS RuleDescription,
+                            PromotionRule.MinimumFee,PromotionRule.MaximumFee
+                        FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+                        WHERE PromotionRule.RuleType='FEE_LIMITS'
+                          AND
+                          (
+                            REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=Promotion.PromotionKey
+                            OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                                =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.PromotionName)),NCHAR(8209),N'-'),
+                                    NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                            OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                                =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.MasterPromotionName)),NCHAR(8209),N'-'),
+                                    NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                          )
+                        ORDER BY PromotionRule.RuleSequence,PromotionRule.RuleId
+                        FOR XML PATH('Rule'),TYPE
+                    ) AS FeeLimits
+                FROM dbo.vw_LeadFeePromotionMaster Promotion
+                WHERE Promotion.PromotionKey=@PackagePromotionKey
+                FOR XML PATH('Record'),ELEMENTS XSINIL,TYPE
+            );
             SET @Name=@PackageExpectedName;
 
             IF NULLIF(@Raw,N'') IS NULL
@@ -1424,6 +1559,7 @@ BEGIN
                 DECLARE @PackagePromotionKey NVARCHAR(200),@PackagePromotionName NVARCHAR(200),
                     @PackageDiscountText NVARCHAR(100),@PackageDiscount DECIMAL(20,4),
                     @PackageMasterStatus NVARCHAR(10),@PackageEnabledText NVARCHAR(10),
+                    @PackagePromotionStatusText NVARCHAR(10),@PackageCurrentPromotionStatus NVARCHAR(10),
                     @PackageUseMasterText NVARCHAR(10),@PackageSkipMinText NVARCHAR(10),
                     @PackageSkipMaxText NVARCHAR(10),@PackageStartText NVARCHAR(30),
                     @PackageEndText NVARCHAR(30),@PackageLookupProductType NVARCHAR(300),
@@ -1438,6 +1574,7 @@ BEGIN
                 SET @PackageDiscountText=LTRIM(RTRIM(@NewValues.value('string((/Record/DiscountPerc)[1])','NVARCHAR(100)')));
                 SET @PackageMasterStatus=LTRIM(RTRIM(@NewValues.value('string((/Record/MasterStatus)[1])','NVARCHAR(10)')));
                 SET @PackageEnabledText=LTRIM(RTRIM(@NewValues.value('string((/Record/IsEnabled)[1])','NVARCHAR(10)')));
+                SET @PackagePromotionStatusText=NULLIF(LTRIM(RTRIM(@NewValues.value('string((/Record/PromotionStatus)[1])','NVARCHAR(10)'))),N'');
                 SET @PackageUseMasterText=LTRIM(RTRIM(@NewValues.value('string((/Record/UseMasterDiscount)[1])','NVARCHAR(10)')));
                 SET @PackageSkipMinText=LTRIM(RTRIM(@NewValues.value('string((/Record/SkipMinFee)[1])','NVARCHAR(10)')));
                 SET @PackageSkipMaxText=LTRIM(RTRIM(@NewValues.value('string((/Record/SkipMaxFee)[1])','NVARCHAR(10)')));
@@ -1457,13 +1594,39 @@ BEGIN
                 SET @PackageUseMaster=CONVERT(BIT,@PackageUseMasterText);
                 SET @PackageSkipMin=CONVERT(BIT,@PackageSkipMinText);
                 SET @PackageSkipMax=CONVERT(BIT,@PackageSkipMaxText);
+                DECLARE @PackageFeeLimitInput TABLE
+                (
+                    RuleIdText NVARCHAR(20) NOT NULL,
+                    MinimumFeeText NVARCHAR(50) NULL,
+                    MaximumFeeText NVARCHAR(50) NULL
+                );
+                DECLARE @PackageFeeLimitValues TABLE
+                (
+                    RuleId INT NOT NULL PRIMARY KEY,
+                    MinimumFee DECIMAL(20,2) NULL,
+                    MaximumFee DECIMAL(20,2) NULL
+                );
+                DECLARE @PackageOldFeeLimitValues TABLE
+                (
+                    RuleId INT NOT NULL PRIMARY KEY,
+                    MinimumFee DECIMAL(20,2) NULL,
+                    MaximumFee DECIMAL(20,2) NULL
+                );
+                DECLARE @PackageFeeLimitCount INT;
 
                 SELECT @PackageCurrentSRNO=SRNO,@PackageExpectedName=PromotionName,
-                    @PackageCanonicalName=SourcePromotionValue
+                    @PackageCanonicalName=SourcePromotionValue,@PackageCurrentPromotionStatus=PromotionStatus
                 FROM dbo.vw_LeadFeePromotionMaster
                 WHERE PromotionKey=@PackagePromotionKey;
                 IF @PackageExpectedName IS NULL OR @PackagePromotionName<>@PackageExpectedName
                     THROW 51723, 'The selected promotion is no longer available.', 1;
+                IF @PackagePromotionStatusText IS NULL
+                    SET @PackagePromotionStatusText=CASE
+                        WHEN UPPER(LTRIM(RTRIM(ISNULL(@PackageCurrentPromotionStatus,N'')))) IN (N'D',N'N',N'I') THEN N'D'
+                        ELSE N'A'
+                    END;
+                IF @PackagePromotionStatusText NOT IN ('A','D')
+                    THROW 51708, 'Promotion status must be Active or Inactive.', 1;
                 IF ISNULL(@TargetSRNO,0)<>ISNULL(@PackageCurrentSRNO,0)
                     THROW 51709, 'The promotion package changed after it was submitted. Reject and resubmit.', 1;
 
@@ -1477,6 +1640,145 @@ BEGIN
                     THEN 'U' ELSE 'I' END;
                 IF @Operation<>@PackageExpectedOperation
                     THROW 51709, 'The promotion package changed after it was submitted. Reject and resubmit.', 1;
+
+                IF @NewValues.exist('/Record/FeeLimits[1]')=1
+                BEGIN
+                    INSERT @PackageFeeLimitInput(RuleIdText,MinimumFeeText,MaximumFeeText)
+                    SELECT
+                        LTRIM(RTRIM(FeeLimitNode.value('string((RuleId)[1])','NVARCHAR(20)'))),
+                        NULLIF(LTRIM(RTRIM(FeeLimitNode.value('string((MinimumFee)[1])','NVARCHAR(50)'))),N''),
+                        NULLIF(LTRIM(RTRIM(FeeLimitNode.value('string((MaximumFee)[1])','NVARCHAR(50)'))),N'')
+                    FROM @NewValues.nodes('/Record/FeeLimits/Rule') AS FeeLimitList(FeeLimitNode);
+
+                    IF EXISTS
+                    (
+                        SELECT 1 FROM @PackageFeeLimitInput
+                        WHERE NULLIF(RuleIdText,N'') IS NULL OR RuleIdText LIKE N'%[^0-9]%'
+                           OR RuleIdText NOT LIKE N'%[1-9]%'
+                           OR LEN(RuleIdText)>10
+                           OR (LEN(RuleIdText)=10 AND RuleIdText>N'2147483647')
+                           OR (MinimumFeeText IS NOT NULL AND
+                               (MinimumFeeText LIKE N'%[^0-9.]%' OR MinimumFeeText NOT LIKE N'%[0-9]%'
+                                OR LEFT(MinimumFeeText,1) NOT LIKE N'[0-9]' OR MinimumFeeText LIKE N'%.%.%'
+                                OR (CHARINDEX(N'.',MinimumFeeText)>0 AND
+                                    (CHARINDEX(N'.',MinimumFeeText)=LEN(MinimumFeeText)
+                                     OR LEN(MinimumFeeText)-CHARINDEX(N'.',MinimumFeeText)>2
+                                     OR CHARINDEX(N'.',MinimumFeeText)>19))
+                                OR (CHARINDEX(N'.',MinimumFeeText)=0 AND LEN(MinimumFeeText)>18)))
+                           OR (MaximumFeeText IS NOT NULL AND
+                               (MaximumFeeText LIKE N'%[^0-9.]%' OR MaximumFeeText NOT LIKE N'%[0-9]%'
+                                OR LEFT(MaximumFeeText,1) NOT LIKE N'[0-9]' OR MaximumFeeText LIKE N'%.%.%'
+                                OR (CHARINDEX(N'.',MaximumFeeText)>0 AND
+                                    (CHARINDEX(N'.',MaximumFeeText)=LEN(MaximumFeeText)
+                                     OR LEN(MaximumFeeText)-CHARINDEX(N'.',MaximumFeeText)>2
+                                     OR CHARINDEX(N'.',MaximumFeeText)>19))
+                                OR (CHARINDEX(N'.',MaximumFeeText)=0 AND LEN(MaximumFeeText)>18)))
+                    )
+                        THROW 51708, 'Fee limit rule IDs and Min/Max values are invalid.', 1;
+                    IF EXISTS
+                    (
+                        SELECT CAST(RuleIdText AS INT)
+                        FROM @PackageFeeLimitInput
+                        GROUP BY CAST(RuleIdText AS INT)
+                        HAVING COUNT(*)>1
+                    )
+                        THROW 51708, 'A fee limit rule was submitted more than once.', 1;
+
+                    INSERT @PackageFeeLimitValues(RuleId,MinimumFee,MaximumFee)
+                    SELECT CAST(RuleIdText AS INT),
+                        CAST(MinimumFeeText AS DECIMAL(20,2)),
+                        CAST(MaximumFeeText AS DECIMAL(20,2))
+                    FROM @PackageFeeLimitInput;
+                    IF EXISTS
+                        (SELECT 1 FROM @PackageFeeLimitValues
+                         WHERE MinimumFee IS NOT NULL AND MaximumFee IS NOT NULL AND MinimumFee>MaximumFee)
+                        THROW 51708, 'Minimum fee must not exceed maximum fee.', 1;
+
+                    SELECT @PackageFeeLimitCount=COUNT(*)
+                    FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule WITH (UPDLOCK,HOLDLOCK)
+                    CROSS JOIN dbo.vw_LeadFeePromotionMaster Promotion
+                    WHERE Promotion.PromotionKey=@PackagePromotionKey
+                      AND PromotionRule.RuleType='FEE_LIMITS'
+                      AND
+                      (
+                        REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                            NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=Promotion.PromotionKey
+                        OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                            NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                            =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.PromotionName)),NCHAR(8209),N'-'),
+                                NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                        OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                            NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                            =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.MasterPromotionName)),NCHAR(8209),N'-'),
+                                NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                      );
+                    IF @PackageFeeLimitCount<>(SELECT COUNT(*) FROM @PackageFeeLimitValues)
+                        THROW 51709, 'The fee limit rules changed. Reject and resubmit.', 1;
+                    IF EXISTS
+                    (
+                        SELECT 1
+                        FROM @PackageFeeLimitValues Requested
+                        WHERE NOT EXISTS
+                        (
+                            SELECT 1
+                            FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+                            CROSS JOIN dbo.vw_LeadFeePromotionMaster Promotion
+                            WHERE Promotion.PromotionKey=@PackagePromotionKey
+                              AND PromotionRule.RuleId=Requested.RuleId
+                              AND PromotionRule.RuleType='FEE_LIMITS'
+                              AND
+                              (
+                                REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                    NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=Promotion.PromotionKey
+                                OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                    NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                                    =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.PromotionName)),NCHAR(8209),N'-'),
+                                        NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                                OR REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(PromotionRule.PromotionName)),NCHAR(8209),N'-'),
+                                    NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                                    =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Promotion.MasterPromotionName)),NCHAR(8209),N'-'),
+                                        NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                              )
+                        )
+                    )
+                        THROW 51709, 'A fee limit rule does not belong to this promotion.', 1;
+
+                    INSERT @PackageOldFeeLimitValues(RuleId,MinimumFee,MaximumFee)
+                    SELECT
+                        CAST(RuleNode.value('string((RuleId)[1])','NVARCHAR(20)') AS INT),
+                        CASE WHEN NULLIF(RuleNode.value('string((MinimumFee)[1])','NVARCHAR(50)'),N'') IS NULL
+                            THEN NULL ELSE CAST(RuleNode.value('string((MinimumFee)[1])','NVARCHAR(50)') AS DECIMAL(20,2)) END,
+                        CASE WHEN NULLIF(RuleNode.value('string((MaximumFee)[1])','NVARCHAR(50)'),N'') IS NULL
+                            THEN NULL ELSE CAST(RuleNode.value('string((MaximumFee)[1])','NVARCHAR(50)') AS DECIMAL(20,2)) END
+                    FROM @OldValues.nodes('/Record/FeeLimits/Rule') AS OldFeeLimitList(RuleNode);
+                    IF (SELECT COUNT(*) FROM @PackageOldFeeLimitValues)<>@PackageFeeLimitCount
+                        THROW 51709, 'The fee limit snapshot is missing. Reject and resubmit.', 1;
+                    IF EXISTS
+                       (SELECT RuleId FROM @PackageFeeLimitValues
+                        EXCEPT SELECT RuleId FROM @PackageOldFeeLimitValues)
+                       OR EXISTS
+                       (SELECT RuleId FROM @PackageOldFeeLimitValues
+                        EXCEPT SELECT RuleId FROM @PackageFeeLimitValues)
+                        THROW 51709, 'The fee limit rules changed after submission. Reject and resubmit.', 1;
+                    IF EXISTS
+                    (
+                        SELECT 1
+                        FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+                        JOIN @PackageOldFeeLimitValues OldLimit ON OldLimit.RuleId=PromotionRule.RuleId
+                        WHERE PromotionRule.RuleType<>'FEE_LIMITS'
+                           OR NOT
+                           (
+                             (PromotionRule.MinimumFee=OldLimit.MinimumFee)
+                             OR (PromotionRule.MinimumFee IS NULL AND OldLimit.MinimumFee IS NULL)
+                           )
+                           OR NOT
+                           (
+                             (PromotionRule.MaximumFee=OldLimit.MaximumFee)
+                             OR (PromotionRule.MaximumFee IS NULL AND OldLimit.MaximumFee IS NULL)
+                           )
+                    )
+                        THROW 51709, 'A fee limit changed after submission. Reject and resubmit.', 1;
+                END;
 
                 IF NULLIF(@PackageDiscountText,N'') IS NULL
                 BEGIN
@@ -1543,11 +1845,23 @@ BEGIN
                         @PackageSkipMax,@PackageLookupProductType,@PackageLookupProductSubType,
                         @CheckerLoginId,SYSDATETIME());
 
+                IF @NewValues.exist('/Record/FeeLimits[1]')=1
+                BEGIN
+                    UPDATE PromotionRule
+                    SET MinimumFee=Requested.MinimumFee,MaximumFee=Requested.MaximumFee
+                    FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+                    JOIN @PackageFeeLimitValues Requested ON Requested.RuleId=PromotionRule.RuleId
+                    WHERE PromotionRule.RuleType='FEE_LIMITS';
+                    IF @@ROWCOUNT<>@PackageFeeLimitCount
+                        THROW 51709, 'One or more fee limit rules could not be updated.', 1;
+                END;
+
                 UPDATE dbo.FRM_gnarr
-                SET [Status]=CASE WHEN @PackageEnabled=1 THEN N'A' ELSE N'D' END
+                SET [Status]=@PackagePromotionStatusText
                 WHERE UPPER(LTRIM(RTRIM(Code)))=N'LEAD_PROMOTION'
                   AND REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(CONVERT(NVARCHAR(200),[Value]))),
-                      NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=@PackagePromotionKey;
+                      NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=@PackagePromotionKey
+                  AND ISNULL(CONVERT(NVARCHAR(10),[Status]),N'')<>@PackagePromotionStatusText;
             END
             ELSE
             BEGIN
@@ -1682,12 +1996,6 @@ BEGIN
             ELSE
                 INSERT dbo.LEAD_ARR_FEE_PROMOTION_CONFIG(PromotionName,IsEnabled,UpdatedBy,UpdatedOn)
                 VALUES(@ConfigName,@ConfigEnabled,@CheckerLoginId,SYSDATETIME());
-
-            UPDATE dbo.FRM_gnarr
-            SET [Status]=CASE WHEN @ConfigEnabled=1 THEN N'A' ELSE N'D' END
-            WHERE UPPER(LTRIM(RTRIM(Code)))=N'LEAD_PROMOTION'
-              AND REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(CONVERT(NVARCHAR(200),[Value]))),
-                  NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=@ConfigName;
         END;
 
         UPDATE dbo.Lead_Fee_Master_Request SET StatusCode=@Decision,CheckerLoginId=@CheckerLoginId,
