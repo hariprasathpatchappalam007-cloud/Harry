@@ -1,0 +1,13 @@
+Dear Ketan,
+
+Your FSD does not clearly specify the following details regarding the validations:
+
+At which stage the validations will be implemented.
+
+On which event the validations will be triggered.
+
+What validation messages will be displayed to the user.
+
+Additionally, as agreed, the document upload feature needs to be incorporated into the Income and Liability section. However, the FSD does not clarify where exactly this feature will be added.
+
+Kindly update the FSD with the above details to ensure all requirements are clearly documented.
