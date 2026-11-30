@@ -146,6 +146,25 @@ SET UseMasterDiscount=0, UpdatedBy=N'SYSTEM', UpdatedOn=SYSDATETIME()
 WHERE PromotionName IN (N'Aggregator-STL-Equity Release',N'Aggregator-NSTL-Equity Release',
     N'Aggregator-GHP-Equity Release')
   AND UpdatedBy IS NULL;
+
+UPDATE PromotionSource
+SET [Status]=CASE WHEN PromotionConfig.IsEnabled=1 THEN N'A' ELSE N'D' END
+FROM dbo.FRM_gnarr PromotionSource
+CROSS APPLY
+(
+    SELECT TOP (1) Config.IsEnabled
+    FROM dbo.LEAD_ARR_FEE_PROMOTION_CONFIG Config
+    WHERE REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Config.PromotionName)),NCHAR(8209),N'-'),
+        NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+        =REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(CONVERT(NVARCHAR(200),PromotionSource.[Value]))),NCHAR(8209),N'-'),
+            NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+    ORDER BY Config.UpdatedOn DESC,Config.PromotionName
+) PromotionConfig
+WHERE UPPER(LTRIM(RTRIM(PromotionSource.Code)))=N'LEAD_PROMOTION'
+  AND NULLIF(LTRIM(RTRIM(CONVERT(NVARCHAR(200),PromotionSource.[Value]))),N'') IS NOT NULL
+  AND ISNULL(CONVERT(NVARCHAR(10),PromotionSource.[Status]),N'')
+      <>CASE WHEN PromotionConfig.IsEnabled=1 THEN N'A' ELSE N'D' END;
+
 DECLARE @LegacyRatePromotions TABLE (PromotionName NVARCHAR(200) NOT NULL PRIMARY KEY);
 INSERT @LegacyRatePromotions(PromotionName) VALUES
     (N'ARADA Promotion'),(N'DEYAAR Promotion'),(N'Bloom Holding Promotion'),(N'Dubai South Properties Promotion');
@@ -415,6 +434,30 @@ WHERE PromotionRule.PromotionName=N'Abu Dhabi Developers-Final Payment-100% Proc
   AND PromotionRule.RuleCode='PROCESSING_FEE_DISCOUNT'
   AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Filter
       WHERE Filter.RuleId=PromotionRule.RuleId AND Filter.FilterSequence=1);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,1,'PRODUCT_TYPE','NE',N'Equity Release'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.PromotionName IN
+    (N'STL-100% Processing Fee Discount',N'GHP-STL-100% Processing Fee Discount',
+     N'GHP-NSTL-100% Processing Fee Discount')
+  AND PromotionRule.RuleCode='PROCESSING_FEE_DISCOUNT'
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Filter
+      WHERE Filter.RuleId=PromotionRule.RuleId AND Filter.FilterSequence=1);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,2,'PRODUCT_TYPE','NE',N'Equity Release'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.PromotionName=N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount'
+  AND PromotionRule.RuleCode='PROCESSING_FEE_DISCOUNT'
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Filter
+      WHERE Filter.RuleId=PromotionRule.RuleId AND Filter.FilterSequence=2);
+
+UPDATE dbo.LEAD_ARR_FEE_PROMOTION_RULE
+SET RuleDescription=N'Apply a 100% discount to non-Equity Release processing fees; VAT applies to any resulting fee.'
+WHERE RuleCode='PROCESSING_FEE_DISCOUNT'
+  AND PromotionName IN
+      (N'STL-100% Processing Fee Discount',N'GHP-STL-100% Processing Fee Discount',
+       N'GHP-NSTL-100% Processing Fee Discount',
+       N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount');
 
 INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE
     (PromotionName,RuleCode,RuleDescription,RuleSequence,RuleStage,RuleType,MinimumFee,MaximumFee,VATApplicable)
@@ -440,6 +483,110 @@ WHERE PromotionRule.RuleCode='NO_FEE_CAPS'
       (N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount',N'Abu Dhabi Promotion')
   AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Filter
       WHERE Filter.RuleId=PromotionRule.RuleId AND Filter.FilterSequence=1);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,1,'PRODUCT_TYPE','NE',N'Equity Release'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.RuleCode='NO_FEE_CAPS'
+  AND PromotionRule.PromotionName IN
+      (N'STL-100% Processing Fee Discount',N'GHP-STL-100% Processing Fee Discount',
+       N'GHP-NSTL-100% Processing Fee Discount')
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId AND Existing.FilterSequence=1);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,
+    CASE WHEN PromotionRule.PromotionName=N'Nest & Wajaha-50% Processing Fee Discount' THEN 1 ELSE 2 END,
+    'RESIDENCY_TYPE','PREFIX',N'Non-Resident'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.RuleCode='NO_FEE_CAPS'
+  AND PromotionRule.PromotionName IN
+      (N'STL-100% Processing Fee Discount',N'GHP-STL-100% Processing Fee Discount',
+       N'GHP-NSTL-100% Processing Fee Discount',N'Nest & Wajaha-50% Processing Fee Discount')
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId
+        AND Existing.FilterSequence=
+            CASE WHEN PromotionRule.PromotionName=N'Nest & Wajaha-50% Processing Fee Discount' THEN 1 ELSE 2 END);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,2,'PRODUCT_TYPE','NE',N'Equity Release'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.PromotionName=N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount'
+  AND PromotionRule.RuleCode='NO_FEE_CAPS'
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId AND Existing.FilterSequence=2);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,3,'RESIDENCY_TYPE','PREFIX',N'Non-Resident'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.PromotionName=N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount'
+  AND PromotionRule.RuleCode='NO_FEE_CAPS'
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId AND Existing.FilterSequence=3);
+
+UPDATE dbo.LEAD_ARR_FEE_PROMOTION_RULE
+SET RuleDescription=N'No minimum or maximum cap applies to non-resident cases; VAT applies.'
+WHERE RuleCode='NO_FEE_CAPS'
+  AND PromotionName IN
+      (N'STL-100% Processing Fee Discount',N'GHP-STL-100% Processing Fee Discount',
+       N'GHP-NSTL-100% Processing Fee Discount',
+       N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount',
+       N'Nest & Wajaha-50% Processing Fee Discount');
+
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE
+    (PromotionName,RuleCode,RuleDescription,RuleSequence,RuleStage,RuleType,MinimumFee,MaximumFee,VATApplicable)
+SELECT Seed.PromotionName,'RESIDENT_MAX_FEE',
+    N'Resident maximum fee AED 105,000 with no minimum fee; VAT applies.',
+    6,'PRE_CALC','FEE_LIMITS',NULL,105000,1
+FROM (VALUES
+    (N'STL-100% Processing Fee Discount'),
+    (N'GHP-STL-100% Processing Fee Discount'),
+    (N'GHP-NSTL-100% Processing Fee Discount'),
+    (N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount'),
+    (N'Nest & Wajaha-50% Processing Fee Discount')
+) AS Seed(PromotionName)
+WHERE NOT EXISTS
+    (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE Existing
+     WHERE Existing.PromotionName=Seed.PromotionName AND Existing.RuleCode='RESIDENT_MAX_FEE');
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,1,'PRODUCT_TYPE','NE',N'Equity Release'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.RuleCode='RESIDENT_MAX_FEE'
+  AND PromotionRule.PromotionName IN
+      (N'STL-100% Processing Fee Discount',N'GHP-STL-100% Processing Fee Discount',
+       N'GHP-NSTL-100% Processing Fee Discount')
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId AND Existing.FilterSequence=1);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,
+    CASE WHEN PromotionRule.PromotionName=N'Nest & Wajaha-50% Processing Fee Discount' THEN 1 ELSE 2 END,
+    'RESIDENCY_TYPE','NOT_PREFIX',N'Non-Resident'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.RuleCode='RESIDENT_MAX_FEE'
+  AND PromotionRule.PromotionName IN
+      (N'STL-100% Processing Fee Discount',N'GHP-STL-100% Processing Fee Discount',
+       N'GHP-NSTL-100% Processing Fee Discount',N'Nest & Wajaha-50% Processing Fee Discount')
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId
+        AND Existing.FilterSequence=
+            CASE WHEN PromotionRule.PromotionName=N'Nest & Wajaha-50% Processing Fee Discount' THEN 1 ELSE 2 END);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,1,'PRODUCT_SUBTYPE','EQ',N'Final Payment'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.PromotionName=N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount'
+  AND PromotionRule.RuleCode='RESIDENT_MAX_FEE'
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId AND Existing.FilterSequence=1);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,2,'PRODUCT_TYPE','NE',N'Equity Release'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.PromotionName=N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount'
+  AND PromotionRule.RuleCode='RESIDENT_MAX_FEE'
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId AND Existing.FilterSequence=2);
+INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER(RuleId,FilterSequence,FieldName,ComparisonOperator,FilterValue)
+SELECT PromotionRule.RuleId,3,'RESIDENCY_TYPE','NOT_PREFIX',N'Non-Resident'
+FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE PromotionRule
+WHERE PromotionRule.PromotionName=N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount'
+  AND PromotionRule.RuleCode='RESIDENT_MAX_FEE'
+  AND NOT EXISTS (SELECT 1 FROM dbo.LEAD_ARR_FEE_PROMOTION_RULE_FILTER Existing
+      WHERE Existing.RuleId=PromotionRule.RuleId AND Existing.FilterSequence=3);
 
 INSERT dbo.LEAD_ARR_FEE_PROMOTION_RULE
     (PromotionName,RuleCode,RuleSequence,RuleStage,RuleType,RuleValue,SplitMode)
@@ -486,15 +633,17 @@ SET RuleDescription=CASE RuleType
     WHEN 'FEE_FROM_AMOUNT' THEN N'Calculate '
         + COALESCE(CONVERT(NVARCHAR(40),RuleValue),N'0') + N'% of the configured '
         + ISNULL(AmountBasis,N'amount') + N' amount.'
-    WHEN 'EQUITY_RATE_TO_ACC' THEN N'Add '
-        + COALESCE(CONVERT(NVARCHAR(40),RuleValue),N'0') + N'% of equity to ACC.'
+    WHEN 'EQUITY_RATE_TO_ACC' THEN N'Set ACC to '
+        + COALESCE(CONVERT(NVARCHAR(40),RuleValue),N'0') + N'% of equity; preserve APP.'
     WHEN 'SKIP_MASTER_DISCOUNT' THEN N'Skip the master discount when configured filters match.'
     WHEN 'FEE_LIMITS' THEN
         CASE WHEN MinimumFee IS NULL THEN N'No minimum fee' ELSE N'Minimum fee AED ' + CONVERT(NVARCHAR(40),MinimumFee) END
         + CASE WHEN MaximumFee IS NULL THEN N'; no maximum cap.' ELSE N'; maximum fee AED ' + CONVERT(NVARCHAR(40),MaximumFee) + N'.' END
     ELSE N'Configured promotion calculation rule.'
 END
-WHERE RuleDescription IS NULL;
+WHERE RuleDescription IS NULL
+   OR (RuleType='EQUITY_RATE_TO_ACC'
+       AND RuleDescription=N'Add ' + COALESCE(CONVERT(NVARCHAR(40),RuleValue),N'0') + N'% of equity to ACC.');
 GO
 
 IF OBJECT_ID(N'dbo.vw_LeadFeePromotionMaster',N'V') IS NOT NULL
@@ -1393,6 +1542,12 @@ BEGIN
                     VALUES(@PackageCanonicalName,@PackageEnabled,@PackageUseMaster,@PackageSkipMin,
                         @PackageSkipMax,@PackageLookupProductType,@PackageLookupProductSubType,
                         @CheckerLoginId,SYSDATETIME());
+
+                UPDATE dbo.FRM_gnarr
+                SET [Status]=CASE WHEN @PackageEnabled=1 THEN N'A' ELSE N'D' END
+                WHERE UPPER(LTRIM(RTRIM(Code)))=N'LEAD_PROMOTION'
+                  AND REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(CONVERT(NVARCHAR(200),[Value]))),
+                      NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=@PackagePromotionKey;
             END
             ELSE
             BEGIN
@@ -1527,6 +1682,12 @@ BEGIN
             ELSE
                 INSERT dbo.LEAD_ARR_FEE_PROMOTION_CONFIG(PromotionName,IsEnabled,UpdatedBy,UpdatedOn)
                 VALUES(@ConfigName,@ConfigEnabled,@CheckerLoginId,SYSDATETIME());
+
+            UPDATE dbo.FRM_gnarr
+            SET [Status]=CASE WHEN @ConfigEnabled=1 THEN N'A' ELSE N'D' END
+            WHERE UPPER(LTRIM(RTRIM(Code)))=N'LEAD_PROMOTION'
+              AND REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(CONVERT(NVARCHAR(200),[Value]))),
+                  NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')=@ConfigName;
         END;
 
         UPDATE dbo.Lead_Fee_Master_Request SET StatusCode=@Decision,CheckerLoginId=@CheckerLoginId,
