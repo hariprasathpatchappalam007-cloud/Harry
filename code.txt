@@ -1,7 +1,1 @@
-Dear Dalip,
-
-Since this is a production issue, kindly raise an incident ticket and coordinate with THC to track its status.
-
-As a first step, please ensure the ticket is raised. The RTB team should take the lead in resolving the issue. If they are unable to resolve it, they can reach out to us for L3 support.
-
-Regards,
+The Sales team maker needs to initiate the change through the Developer Maker screen to amend the Developer Tier.
