@@ -5,3 +5,15 @@ Set-Location C:\DIBCharges
 .\DIBCharges.Worker.exe
 
 Confirm the next startup log says Content root path: C:\DIBCharges. The checked-in defaults in appsettings.json intentionally disable both schedules and file import. Configure the deployed C:\DIBCharges\appsettings.json only when the environment and processing settings are approved; see the deployment guide.
+
+
+Dear Mahvish,
+The one of the scenario that you have mentioned that we have throroughly validated in the Score card what it was passed, the excel mentioned Score card DSR value only it was passed. Please find the evidence with the Date time of Score card call has happened.
+
+Dear Mahvish,
+
+One of the observations you highlighted has now been validated.
+
+We verified the DSR value passed to the Scorecard and confirmed that the same Scorecard DSR value was passed during the Policy Engine call, as shown in the attached Excel.
+
+Please find the supporting evidence, including the exact date and time of the Scorecard API call, for your reference.
