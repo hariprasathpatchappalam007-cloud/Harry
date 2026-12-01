@@ -1,0 +1,7 @@
+The worker started successfully; those messages are informational, not errors. They show that both scheduled charge cycles and charge-file import are disabled, so the worker will stay running but won’t process charges or input files.
+
+One detail stands out: you launched the executable from C:\Users\Spuser05, and the log says that is the content root. The worker loads configuration relative to that directory. If your configured appsettings.json is in C:\DIBCharges, it may not be picked up. Try launching from the install directory:
+Set-Location C:\DIBCharges
+.\DIBCharges.Worker.exe
+
+Confirm the next startup log says Content root path: C:\DIBCharges. The checked-in defaults in appsettings.json intentionally disable both schedules and file import. Configure the deployed C:\DIBCharges\appsettings.json only when the environment and processing settings are approved; see the deployment guide.
