@@ -734,10 +734,14 @@ BEGIN
     DECLARE @MasterType CHAR(1),@Operation CHAR(1),@TargetSRNO INT,@MakerLoginId NVARCHAR(100),
         @StatusCode CHAR(1),@OldValues XML,@NewValues XML,@PromotionKey NVARCHAR(200),
         @PromotionName NVARCHAR(200),@RenameFromKey NVARCHAR(200),@PromotionStatus NCHAR(1),
-        @Discount DECIMAL(20,4),@StartDate DATE,@EndDate DATE,@NewSRNO INT;
+        @Discount DECIMAL(20,4),@StartDate DATE,@EndDate DATE,@NewSRNO INT,
+        @OldProductType NVARCHAR(300),@OldProductSubType NVARCHAR(300),
+        @OldResidencyType NVARCHAR(200),@OldStaff NVARCHAR(200);
     BEGIN TRY
         BEGIN TRANSACTION;
         SELECT @MasterType=MasterType,@Operation=Operation,@TargetSRNO=TargetSRNO,
+            @OldProductType=OldProductType,@OldProductSubType=OldProductSubType,
+            @OldResidencyType=OldResidencyType,@OldStaff=OldStaff,
             @MakerLoginId=MakerLoginId,@StatusCode=StatusCode,@OldValues=OldValues,@NewValues=NewValues
         FROM dbo.Lead_Fee_Master_Request WITH(UPDLOCK,HOLDLOCK)
         WHERE RequestId=@RequestId;
