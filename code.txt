@@ -1,7 +1,0 @@
-SELECT PromotionName, IsEnabled
-FROM dbo.LEAD_ARR_FEE_PROMOTION_CONFIG
-WHERE PromotionName LIKE N'%AAYAN%';
-
-SELECT [Value], [Status]
-FROM dbo.FRM_gnarr
-WHERE Code = N'LEAD_PROMOTION' AND [Value] = N'AAYAN';
