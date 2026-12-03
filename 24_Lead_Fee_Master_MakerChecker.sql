@@ -359,18 +359,18 @@ BEGIN
         CASE WHEN Candidate.SelectedPromotionAllowed=1 THEN 0 ELSE 1 END
     FROM
     (
-        SELECT Rule.RuleId,Rule.RuleName,Rule.ErrorMessage,
+        SELECT ValidationRuleRow.RuleId,ValidationRuleRow.RuleName,ValidationRuleRow.ErrorMessage,
             CONVERT(BIT,CASE WHEN EXISTS
             (
                 SELECT 1
                 FROM dbo.Lead_Promotion_Validation_Allowed Allowed
-                WHERE Allowed.RuleId=Rule.RuleId
+                WHERE Allowed.RuleId=ValidationRuleRow.RuleId
                   AND REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Allowed.PromotionName)),
                         NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
                       =@SelectedPromotion
             ) THEN 1 ELSE 0 END) AS SelectedPromotionAllowed
-        FROM dbo.Lead_Promotion_Validation_Rule Rule
-        WHERE Rule.IsEnabled=1
+        FROM dbo.Lead_Promotion_Validation_Rule ValidationRuleRow
+        WHERE ValidationRuleRow.IsEnabled=1
     ) Candidate;
 
     SET @RulePass=0;
