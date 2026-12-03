@@ -340,20 +340,54 @@ BEGIN
         @ExpectedValue NVARCHAR(4000),@Sql NVARCHAR(MAX),@RowMatched BIT,
         @AllowedPromotions NVARCHAR(MAX),@SelectedPromotion NVARCHAR(200),
         @SelectedPromotionAllowed BIT,@ConditionId INT,
-        @LastRuleId INT,@LastGroupNumber INT,@LastConditionSequence INT,@LastConditionId INT;
+        @LastRuleId INT,@LastGroupNumber INT,@LastConditionSequence INT,@LastConditionId INT,
+        @RulePass INT;
+    DECLARE @ValidationRules TABLE
+    (
+        RuleId INT NOT NULL PRIMARY KEY,
+        RuleName NVARCHAR(200) NOT NULL,
+        ErrorMessage NVARCHAR(1000) NOT NULL,
+        SelectedPromotionAllowed BIT NOT NULL,
+        ValidationOrder INT NOT NULL
+    );
     SET @SelectedPromotion=REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(@PromotionName,N''))),
         NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-');
 
-    SET @LastRuleId=NULL;
-    SELECT @RuleId=MIN(RuleId)
-    FROM dbo.Lead_Promotion_Validation_Rule
-    WHERE IsEnabled=1 AND (@LastRuleId IS NULL OR RuleId>@LastRuleId);
-    WHILE @RuleId IS NOT NULL
+    INSERT @ValidationRules(RuleId,RuleName,ErrorMessage,SelectedPromotionAllowed,ValidationOrder)
+    SELECT Candidate.RuleId,Candidate.RuleName,Candidate.ErrorMessage,
+        Candidate.SelectedPromotionAllowed,
+        CASE WHEN Candidate.SelectedPromotionAllowed=1 THEN 0 ELSE 1 END
+    FROM
+    (
+        SELECT Rule.RuleId,Rule.RuleName,Rule.ErrorMessage,
+            CONVERT(BIT,CASE WHEN EXISTS
+            (
+                SELECT 1
+                FROM dbo.Lead_Promotion_Validation_Allowed Allowed
+                WHERE Allowed.RuleId=Rule.RuleId
+                  AND REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Allowed.PromotionName)),
+                        NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+                      =@SelectedPromotion
+            ) THEN 1 ELSE 0 END) AS SelectedPromotionAllowed
+        FROM dbo.Lead_Promotion_Validation_Rule Rule
+        WHERE Rule.IsEnabled=1
+    ) Candidate;
+
+    SET @RulePass=0;
+    WHILE @RulePass<=1
     BEGIN
-        SELECT @RuleName=RuleName,@ErrorMessage=ErrorMessage
-        FROM dbo.Lead_Promotion_Validation_Rule
-        WHERE RuleId=@RuleId;
-        SET @RuleMatched=0;
+        SET @LastRuleId=NULL;
+        SELECT @RuleId=MIN(RuleId)
+        FROM @ValidationRules
+        WHERE ValidationOrder=@RulePass
+          AND (@LastRuleId IS NULL OR RuleId>@LastRuleId);
+        WHILE @RuleId IS NOT NULL
+        BEGIN
+            SELECT @RuleName=RuleName,@ErrorMessage=ErrorMessage,
+                @SelectedPromotionAllowed=SelectedPromotionAllowed
+            FROM @ValidationRules
+            WHERE RuleId=@RuleId;
+            SET @RuleMatched=0;
 
         SET @LastGroupNumber=NULL;
         SELECT @GroupNumber=MIN(ConditionGroup)
@@ -455,18 +489,6 @@ BEGIN
             WHERE RuleId=@RuleId AND ConditionGroup>@LastGroupNumber;
         END;
 
-        SET @SelectedPromotionAllowed=0;
-        IF EXISTS
-        (
-            SELECT 1
-            FROM dbo.Lead_Promotion_Validation_Allowed Allowed
-            WHERE Allowed.RuleId=@RuleId
-              AND REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Allowed.PromotionName)),
-                    NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
-                  =@SelectedPromotion
-        )
-            SET @SelectedPromotionAllowed=1;
-
         IF @RuleMatched<>@SelectedPromotionAllowed
         BEGIN
             SET @AllowedPromotions=NULL;
@@ -482,15 +504,18 @@ BEGIN
             SELECT CONVERT(BIT,0) AS IsValid,CONVERT(INT,51002) AS ErrorCode,
                 CONVERT(NVARCHAR(2000),ISNULL(NULLIF(@ErrorMessage,N''),
                     N'The selected promotion is not valid for this lead context.')
-                    +CASE WHEN NULLIF(@AllowedPromotions,N'') IS NULL THEN N''
+                    +CASE WHEN @SelectedPromotionAllowed=1
+                               OR NULLIF(@AllowedPromotions,N'') IS NULL THEN N''
                         ELSE N' Allowed promotions: '+@AllowedPromotions+N'.' END) AS ErrorMessage;
             RETURN;
         END;
 
         SET @LastRuleId=@RuleId;
         SELECT @RuleId=MIN(RuleId)
-        FROM dbo.Lead_Promotion_Validation_Rule
-        WHERE IsEnabled=1 AND RuleId>@LastRuleId;
+        FROM @ValidationRules
+        WHERE ValidationOrder=@RulePass AND RuleId>@LastRuleId;
+        END;
+        SET @RulePass=@RulePass+1;
     END;
 END;
 GO
