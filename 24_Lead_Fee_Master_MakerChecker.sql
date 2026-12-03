@@ -339,49 +339,44 @@ BEGIN
         @LeadKeyColumn SYSNAME,@SourceField SYSNAME,@ConditionMatched BIT,
         @ExpectedValue NVARCHAR(4000),@Sql NVARCHAR(MAX),@RowMatched BIT,
         @AllowedPromotions NVARCHAR(MAX),@SelectedPromotion NVARCHAR(200),
-        @SelectedPromotionAllowed BIT;
+        @SelectedPromotionAllowed BIT,@ConditionId INT,
+        @LastRuleId INT,@LastGroupNumber INT,@LastConditionSequence INT,@LastConditionId INT;
     SET @SelectedPromotion=REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(@PromotionName,N''))),
         NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-');
 
-    DECLARE RuleCursor CURSOR LOCAL FAST_FORWARD FOR
-        SELECT RuleId,RuleName,ErrorMessage
+    SET @LastRuleId=NULL;
+    SELECT @RuleId=MIN(RuleId)
+    FROM dbo.Lead_Promotion_Validation_Rule
+    WHERE IsEnabled=1 AND (@LastRuleId IS NULL OR RuleId>@LastRuleId);
+    WHILE @RuleId IS NOT NULL
+    BEGIN
+        SELECT @RuleName=RuleName,@ErrorMessage=ErrorMessage
         FROM dbo.Lead_Promotion_Validation_Rule
-        WHERE IsEnabled=1
-        ORDER BY RuleId;
-    DECLARE GroupCursor CURSOR LOCAL FAST_FORWARD FOR
-        SELECT DISTINCT ConditionGroup
+        WHERE RuleId=@RuleId;
+        SET @RuleMatched=0;
+
+        SET @LastGroupNumber=NULL;
+        SELECT @GroupNumber=MIN(ConditionGroup)
         FROM dbo.Lead_Promotion_Validation_Condition
         WHERE RuleId=@RuleId
-        ORDER BY ConditionGroup;
-    DECLARE ConditionCursor CURSOR LOCAL FAST_FORWARD FOR
-        SELECT ConditionSequence,MIN(SourceSchema),MIN(SourceTable),
-            MIN(LeadKeyColumn),MIN(SourceField)
-        FROM dbo.Lead_Promotion_Validation_Condition
-        WHERE RuleId=@RuleId AND ConditionGroup=@GroupNumber
-        GROUP BY ConditionSequence
-        ORDER BY ConditionSequence;
-    DECLARE ExpectedValueCursor CURSOR LOCAL FAST_FORWARD FOR
-        SELECT ExpectedValue
-        FROM dbo.Lead_Promotion_Validation_Condition
-        WHERE RuleId=@RuleId AND ConditionGroup=@GroupNumber
-          AND ConditionSequence=@ConditionSequence
-        ORDER BY ConditionId;
-
-    OPEN RuleCursor;
-    FETCH NEXT FROM RuleCursor INTO @RuleId,@RuleName,@ErrorMessage;
-    WHILE @@FETCH_STATUS=0
-    BEGIN
-        SET @RuleMatched=0;
-        OPEN GroupCursor;
-        FETCH NEXT FROM GroupCursor INTO @GroupNumber;
-        WHILE @@FETCH_STATUS=0 AND @RuleMatched=0
+          AND (@LastGroupNumber IS NULL OR ConditionGroup>@LastGroupNumber);
+        WHILE @GroupNumber IS NOT NULL AND @RuleMatched=0
         BEGIN
             SET @GroupMatched=1;
-            OPEN ConditionCursor;
-            FETCH NEXT FROM ConditionCursor INTO @ConditionSequence,@SourceSchema,
-                @SourceTable,@LeadKeyColumn,@SourceField;
-            WHILE @@FETCH_STATUS=0 AND @GroupMatched=1
+
+            SET @LastConditionSequence=NULL;
+            SELECT @ConditionSequence=MIN(ConditionSequence)
+            FROM dbo.Lead_Promotion_Validation_Condition
+            WHERE RuleId=@RuleId AND ConditionGroup=@GroupNumber
+              AND (@LastConditionSequence IS NULL OR ConditionSequence>@LastConditionSequence);
+            WHILE @ConditionSequence IS NOT NULL AND @GroupMatched=1
             BEGIN
+                SELECT @SourceSchema=MIN(SourceSchema),@SourceTable=MIN(SourceTable),
+                    @LeadKeyColumn=MIN(LeadKeyColumn),@SourceField=MIN(SourceField)
+                FROM dbo.Lead_Promotion_Validation_Condition
+                WHERE RuleId=@RuleId AND ConditionGroup=@GroupNumber
+                  AND ConditionSequence=@ConditionSequence;
+
                 IF OBJECT_ID(QUOTENAME(@SourceSchema)+N'.'+QUOTENAME(@SourceTable),N'U') IS NULL
                    OR NOT EXISTS
                    (
@@ -409,23 +404,24 @@ BEGIN
                               OR LeadKeyColumn<>@LeadKeyColumn OR SourceField<>@SourceField)
                    )
                 BEGIN
-                    CLOSE ConditionCursor;
-                    CLOSE GroupCursor;
-                    CLOSE RuleCursor;
-                    DEALLOCATE ExpectedValueCursor;
-                    DEALLOCATE ConditionCursor;
-                    DEALLOCATE GroupCursor;
-                    DEALLOCATE RuleCursor;
                     SELECT CONVERT(BIT,0) AS IsValid,CONVERT(INT,51001) AS ErrorCode,
                         CONVERT(NVARCHAR(2000),N'Promotion validation configuration has inconsistent fields or references a missing table or column.') AS ErrorMessage;
                     RETURN;
                 END;
 
                 SET @ConditionMatched=0;
-                OPEN ExpectedValueCursor;
-                FETCH NEXT FROM ExpectedValueCursor INTO @ExpectedValue;
-                WHILE @@FETCH_STATUS=0 AND @ConditionMatched=0
+                SET @LastConditionId=NULL;
+                SELECT @ConditionId=MIN(ConditionId)
+                FROM dbo.Lead_Promotion_Validation_Condition
+                WHERE RuleId=@RuleId AND ConditionGroup=@GroupNumber
+                  AND ConditionSequence=@ConditionSequence
+                  AND (@LastConditionId IS NULL OR ConditionId>@LastConditionId);
+                WHILE @ConditionId IS NOT NULL AND @ConditionMatched=0
                 BEGIN
+                    SELECT @ExpectedValue=ExpectedValue
+                    FROM dbo.Lead_Promotion_Validation_Condition
+                    WHERE ConditionId=@ConditionId;
+
                     SET @Sql=N'SELECT @Matched=CASE WHEN EXISTS (SELECT 1 FROM '
                         +QUOTENAME(@SourceSchema)+N'.'+QUOTENAME(@SourceTable)
                         +N' WHERE CONVERT(NVARCHAR(100),'+QUOTENAME(@LeadKeyColumn)+N')=@LeadNo'
@@ -436,18 +432,28 @@ BEGIN
                         N'@LeadNo NVARCHAR(100),@ExpectedValue NVARCHAR(4000),@Matched BIT OUTPUT',
                         @LeadNo=@LeadNo,@ExpectedValue=@ExpectedValue,@Matched=@RowMatched OUTPUT;
                     IF @RowMatched=1 SET @ConditionMatched=1;
-                    FETCH NEXT FROM ExpectedValueCursor INTO @ExpectedValue;
+                    SET @LastConditionId=@ConditionId;
+                    SELECT @ConditionId=MIN(ConditionId)
+                    FROM dbo.Lead_Promotion_Validation_Condition
+                    WHERE RuleId=@RuleId AND ConditionGroup=@GroupNumber
+                      AND ConditionSequence=@ConditionSequence
+                      AND ConditionId>@LastConditionId;
                 END;
-                CLOSE ExpectedValueCursor;
                 IF @ConditionMatched=0 SET @GroupMatched=0;
-                FETCH NEXT FROM ConditionCursor INTO @ConditionSequence,@SourceSchema,
-                    @SourceTable,@LeadKeyColumn,@SourceField;
+
+                SET @LastConditionSequence=@ConditionSequence;
+                SELECT @ConditionSequence=MIN(ConditionSequence)
+                FROM dbo.Lead_Promotion_Validation_Condition
+                WHERE RuleId=@RuleId AND ConditionGroup=@GroupNumber
+                  AND ConditionSequence>@LastConditionSequence;
             END;
-            CLOSE ConditionCursor;
             IF @GroupMatched=1 SET @RuleMatched=1;
-            FETCH NEXT FROM GroupCursor INTO @GroupNumber;
+
+            SET @LastGroupNumber=@GroupNumber;
+            SELECT @GroupNumber=MIN(ConditionGroup)
+            FROM dbo.Lead_Promotion_Validation_Condition
+            WHERE RuleId=@RuleId AND ConditionGroup>@LastGroupNumber;
         END;
-        CLOSE GroupCursor;
 
         SET @SelectedPromotionAllowed=0;
         IF EXISTS
@@ -473,11 +479,6 @@ BEGIN
                  FOR XML PATH(''),TYPE).value('.','NVARCHAR(MAX)'),
                 1,2,N''
             );
-            CLOSE RuleCursor;
-            DEALLOCATE ExpectedValueCursor;
-            DEALLOCATE ConditionCursor;
-            DEALLOCATE GroupCursor;
-            DEALLOCATE RuleCursor;
             SELECT CONVERT(BIT,0) AS IsValid,CONVERT(INT,51002) AS ErrorCode,
                 CONVERT(NVARCHAR(2000),ISNULL(NULLIF(@ErrorMessage,N''),
                     N'The selected promotion is not valid for this lead context.')
@@ -486,13 +487,11 @@ BEGIN
             RETURN;
         END;
 
-        FETCH NEXT FROM RuleCursor INTO @RuleId,@RuleName,@ErrorMessage;
+        SET @LastRuleId=@RuleId;
+        SELECT @RuleId=MIN(RuleId)
+        FROM dbo.Lead_Promotion_Validation_Rule
+        WHERE IsEnabled=1 AND RuleId>@LastRuleId;
     END;
-    CLOSE RuleCursor;
-    DEALLOCATE ExpectedValueCursor;
-    DEALLOCATE ConditionCursor;
-    DEALLOCATE GroupCursor;
-    DEALLOCATE RuleCursor;
 END;
 GO
 
