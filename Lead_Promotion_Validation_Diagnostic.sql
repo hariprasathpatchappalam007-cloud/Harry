@@ -82,6 +82,54 @@ LEFT JOIN dbo.Lead_Promotion_Validation_Allowed AS A
 WHERE R.RuleName = @RuleName
 ORDER BY A.PromotionName;
 
+DECLARE @SourceExpected NVARCHAR(4000);
+DECLARE @ProductExpected NVARCHAR(4000);
+DECLARE @SourceMatched BIT = 0;
+DECLARE @ProductMatched BIT = 0;
+
+SELECT @SourceExpected = C.ExpectedValue
+FROM dbo.Lead_Promotion_Validation_Rule AS R
+INNER JOIN dbo.Lead_Promotion_Validation_Condition AS C
+    ON C.RuleId = R.RuleId
+WHERE R.RuleName = @RuleName
+  AND C.SourceSchema = N'dbo'
+  AND C.SourceTable = N'lead_details'
+  AND C.LeadKeyColumn = N'lead_no'
+  AND C.SourceField = N'Lead_Source_OF_Submission';
+
+SELECT @ProductExpected = C.ExpectedValue
+FROM dbo.Lead_Promotion_Validation_Rule AS R
+INNER JOIN dbo.Lead_Promotion_Validation_Condition AS C
+    ON C.RuleId = R.RuleId
+WHERE R.RuleName = @RuleName
+  AND C.SourceSchema = N'dbo'
+  AND C.SourceTable = N'LEAD_DETAILS_FINANCE'
+  AND C.LeadKeyColumn = N'lead_no'
+  AND C.SourceField = N'Lead_Product';
+
+EXEC sys.sp_executesql
+    N'SELECT @Matched=CASE WHEN EXISTS (SELECT 1 FROM dbo.lead_details
+      WHERE CONVERT(NVARCHAR(100),[lead_no])=@LeadNo
+        AND UPPER(LTRIM(RTRIM(CONVERT(NVARCHAR(4000),[Lead_Source_OF_Submission]))))
+          =UPPER(LTRIM(RTRIM(@ExpectedValue)))) THEN 1 ELSE 0 END;',
+    N'@LeadNo NVARCHAR(100),@ExpectedValue NVARCHAR(4000),@Matched BIT OUTPUT',
+    @LeadNo=@LeadNo,@ExpectedValue=@SourceExpected,@Matched=@SourceMatched OUTPUT;
+
+EXEC sys.sp_executesql
+    N'SELECT @Matched=CASE WHEN EXISTS (SELECT 1 FROM dbo.LEAD_DETAILS_FINANCE
+      WHERE CONVERT(NVARCHAR(100),[lead_no])=@LeadNo
+        AND UPPER(LTRIM(RTRIM(CONVERT(NVARCHAR(4000),[Lead_Product]))))
+          =UPPER(LTRIM(RTRIM(@ExpectedValue)))) THEN 1 ELSE 0 END;',
+    N'@LeadNo NVARCHAR(100),@ExpectedValue NVARCHAR(4000),@Matched BIT OUTPUT',
+    @LeadNo=@LeadNo,@ExpectedValue=@ProductExpected,@Matched=@ProductMatched OUTPUT;
+
+SELECT
+    @SourceExpected AS ConfiguredSourceExpected,
+    @SourceMatched AS SourceConditionMatches,
+    @ProductExpected AS ConfiguredProductExpected,
+    @ProductMatched AS ProductConditionMatches,
+    CASE WHEN @SourceMatched = 1 AND @ProductMatched = 1 THEN 1 ELSE 0 END AS AllConditionsMatch;
+
 EXEC dbo.Proc_Lead_Promotion_Validate
     @LeadNo = @LeadNo,
     @PromotionName = @PromotionName;
