@@ -17,7 +17,9 @@ BEGIN
         @RuleMatched BIT,@GroupNumber INT,@GroupMatched BIT,
         @ConditionSequence INT,@SourceSchema SYSNAME,@SourceTable SYSNAME,
         @LeadKeyColumn SYSNAME,@SourceField SYSNAME,@ConditionMatched BIT,
-        @ExpectedValue NVARCHAR(4000),@Sql NVARCHAR(MAX),@RowMatched BIT,
+        @ExpectedValue NVARCHAR(4000),@ExpectedToken NVARCHAR(4000),
+        @ExpectedRemainder NVARCHAR(4000),@ExpectedSeparator INT,
+        @ExpectedHasDelimiter BIT,@Sql NVARCHAR(MAX),@RowMatched BIT,
         @AllowedPromotions NVARCHAR(MAX),@SelectedPromotion NVARCHAR(200),
         @SelectedPromotionAllowed BIT,@ConditionId INT,
         @LastRuleId INT,@LastGroupNumber INT,@LastConditionSequence INT,@LastConditionId INT,
@@ -136,16 +138,36 @@ BEGIN
                         FROM dbo.Lead_Promotion_Validation_Condition
                         WHERE ConditionId=@ConditionId;
 
-                        SET @Sql=N'SELECT @Matched=CASE WHEN EXISTS (SELECT 1 FROM '
-                            +QUOTENAME(@SourceSchema)+N'.'+QUOTENAME(@SourceTable)
-                            +N' WHERE CONVERT(NVARCHAR(100),'+QUOTENAME(@LeadKeyColumn)+N')=@LeadNo'
-                            +N' AND UPPER(LTRIM(RTRIM(CONVERT(NVARCHAR(4000),'+QUOTENAME(@SourceField)
-                            +N')))) = UPPER(LTRIM(RTRIM(@ExpectedValue))) ) THEN 1 ELSE 0 END;';
-                        SET @RowMatched=0;
-                        EXEC sys.sp_executesql @Sql,
-                            N'@LeadNo NVARCHAR(100),@ExpectedValue NVARCHAR(4000),@Matched BIT OUTPUT',
-                            @LeadNo=@LeadNo,@ExpectedValue=@ExpectedValue,@Matched=@RowMatched OUTPUT;
-                        IF @RowMatched=1 SET @ConditionMatched=1;
+                        SET @ExpectedRemainder=@ExpectedValue;
+                        SET @ExpectedHasDelimiter=CASE WHEN CHARINDEX(N'~',@ExpectedValue)>0 THEN 1 ELSE 0 END;
+                        WHILE @ExpectedRemainder IS NOT NULL AND @ConditionMatched=0
+                        BEGIN
+                            SET @ExpectedSeparator=CHARINDEX(N'~',@ExpectedRemainder);
+                            IF @ExpectedSeparator>0
+                            BEGIN
+                                SET @ExpectedToken=LTRIM(RTRIM(SUBSTRING(@ExpectedRemainder,1,@ExpectedSeparator-1)));
+                                SET @ExpectedRemainder=SUBSTRING(@ExpectedRemainder,@ExpectedSeparator+1,4000);
+                            END
+                            ELSE
+                            BEGIN
+                                SET @ExpectedToken=LTRIM(RTRIM(@ExpectedRemainder));
+                                SET @ExpectedRemainder=NULL;
+                            END;
+
+                            IF @ExpectedHasDelimiter=0 OR @ExpectedToken<>N''
+                            BEGIN
+                                SET @Sql=N'SELECT @Matched=CASE WHEN EXISTS (SELECT 1 FROM '
+                                    +QUOTENAME(@SourceSchema)+N'.'+QUOTENAME(@SourceTable)
+                                    +N' WHERE CONVERT(NVARCHAR(100),'+QUOTENAME(@LeadKeyColumn)+N')=@LeadNo'
+                                    +N' AND UPPER(LTRIM(RTRIM(CONVERT(NVARCHAR(4000),'+QUOTENAME(@SourceField)
+                                    +N')))) = UPPER(LTRIM(RTRIM(@ExpectedValue))) ) THEN 1 ELSE 0 END;';
+                                SET @RowMatched=0;
+                                EXEC sys.sp_executesql @Sql,
+                                    N'@LeadNo NVARCHAR(100),@ExpectedValue NVARCHAR(4000),@Matched BIT OUTPUT',
+                                    @LeadNo=@LeadNo,@ExpectedValue=@ExpectedToken,@Matched=@RowMatched OUTPUT;
+                                IF @RowMatched=1 SET @ConditionMatched=1;
+                            END;
+                        END;
                         SET @LastConditionId=@ConditionId;
                         SELECT @ConditionId=MIN(ConditionId)
                         FROM dbo.Lead_Promotion_Validation_Condition
@@ -231,13 +253,15 @@ BEGIN TRY
         (@ValidationRuleId,N'Aggregator-STL-Equity Release');
     UPDATE ValidationCondition
     SET SourceTable=N'LEAD_DETAILS_FINANCE',
-        SourceField=N'Lead_Product'
+        SourceField=N'Lead_Product',
+        ExpectedValue=N'SZHP~MBRE'
     FROM dbo.Lead_Promotion_Validation_Condition AS ValidationCondition
     INNER JOIN dbo.Lead_Promotion_Validation_Rule AS ValidationRule
         ON ValidationRule.RuleId=ValidationCondition.RuleId
     WHERE ValidationRule.RuleName=N'GHP Product(s)'
-      AND ValidationCondition.SourceTable=N'lead_details_finance'
-      AND ValidationCondition.SourceField=N'lead_product';
+      AND LOWER(ValidationCondition.SourceTable)=N'lead_details_finance'
+      AND LOWER(ValidationCondition.SourceField)=N'lead_product'
+      AND ValidationCondition.ExpectedValue IN(N'SZHP',N'SZHP~MBRE');
     COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH
