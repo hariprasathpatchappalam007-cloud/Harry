@@ -1,0 +1,14 @@
+Date,Day,Hour(s),Reason
+02-11-2026,Monday,4,CRQ000000038980 Takaful Comp Date
+06-11-2026,Friday,4,CRQ000000039355 ContMapping Agg
+11-11-2026,Wed,4,CRQ000000039498_11112026
+08-11-2026,Sun,9,"RLM000000024170 - OC3 Endpoint Changes 
+(Production Deployment Support and Business Sanity testing)"
+15-11-2026,Sun,6,"RLM000000024277 - DDA Job enablement 
+(Business Sanity testing & Production Deployment co-ordination)"
+20-11-2026,Friday,4,RLM000000024849 - Country issue
+24-11-2026,Tuesday,4,"DIB Charges, DDA Production issue Solutioning"
+28-11-2026,Saturday,9,Weekend Support
+29-11-2026,Sunday,6,"RLM000000025058 - Transaction Agg - Production issue. 
+Deployment support and Production Sanity Co-ordination"
+,Total,50,
