@@ -12,9 +12,8 @@ Existing matching rows have their display name and promotion configuration set
 from the comparison CSV; their Status and effective dates are preserved. New rows
 are inserted Active as requested. The CSV does not specify dates.
 
-Direct fee, discount, general cap, and residency-specific cap fields are populated
-from the CSV where representable. Dynamic selection validation is seeded separately
-because it is a multi-condition rule rather than a scalar promotion setting.
+The CSV is the allowlist for promotion master rows. Residency-specific fee differences
+use separate promotion rows with their own MIN_FEE/MAX_FEE and dynamic validation rules.
 */
 IF OBJECT_ID(N'dbo.Lead_Promotion_master',N'U') IS NULL
 BEGIN
@@ -26,10 +25,10 @@ BEGIN
     RAISERROR('The promotion display-name migration is missing.',16,1);
     RETURN;
 END;
-IF COL_LENGTH(N'dbo.Lead_Promotion_master',N'MAX_FEE_RESIDENT') IS NULL
-   OR COL_LENGTH(N'dbo.Lead_Promotion_master',N'MAX_FEE_NON_RESIDENT') IS NULL
-   OR COL_LENGTH(N'dbo.Lead_Promotion_master',N'MIN_FEE_RESIDENT') IS NULL
-   OR COL_LENGTH(N'dbo.Lead_Promotion_master',N'MIN_FEE_NON_RESIDENT') IS NULL
+IF COL_LENGTH(N'dbo.Lead_Promotion_master',N'MAX_FEE_RESIDENT') IS NOT NULL
+   OR COL_LENGTH(N'dbo.Lead_Promotion_master',N'MAX_FEE_NON_RESIDENT') IS NOT NULL
+   OR COL_LENGTH(N'dbo.Lead_Promotion_master',N'MIN_FEE_RESIDENT') IS NOT NULL
+   OR COL_LENGTH(N'dbo.Lead_Promotion_master',N'MIN_FEE_NON_RESIDENT') IS NOT NULL
    OR OBJECT_ID(N'dbo.Lead_Promotion_Validation_Rule',N'U') IS NULL
    OR OBJECT_ID(N'dbo.Lead_Promotion_Validation_Condition',N'U') IS NULL
    OR OBJECT_ID(N'dbo.Lead_Promotion_Validation_Allowed',N'U') IS NULL
@@ -39,6 +38,8 @@ BEGIN
 END;
 IF COL_LENGTH(N'dbo.lead_details',N'Lead_Source_OF_Submission') IS NULL
    OR COL_LENGTH(N'dbo.LEAD_DETAILS_FINANCE',N'Lead_Product') IS NULL
+   OR COL_LENGTH(N'dbo.lead_details',N'CUSTOMER_RES_TYPE') IS NULL
+   OR COL_LENGTH(N'dbo.LEAD_DETAILS_FINANCE',N'lead_fin_promotiontype') IS NULL
    OR COL_LENGTH(N'dbo.LEAD_DETAILS_FINANCE',N'lead_no') IS NULL
    OR COL_LENGTH(N'dbo.lead_details',N'lead_no') IS NULL
 BEGIN
@@ -50,8 +51,9 @@ DECLARE @PromotionSeeds TABLE
 (
     PromotionKey NVARCHAR(200) NOT NULL PRIMARY KEY,
     PromotionDisplayName NVARCHAR(200) NOT NULL,
-    DiscountPerc DECIMAL(20,4) NOT NULL DEFAULT(0),
-    UsePromotionFeeRates BIT NOT NULL DEFAULT(0),
+    ApplyConfiguration BIT NOT NULL DEFAULT(0),
+    DiscountPerc DECIMAL(20,4) NULL,
+    UsePromotionFeeRates BIT NULL,
     FEE_APV DECIMAL(20,4) NULL,
     FEE_Buyout DECIMAL(20,4) NULL,
     FEE_Cashout DECIMAL(20,4) NULL,
@@ -60,169 +62,203 @@ DECLARE @PromotionSeeds TABLE
     FEE_MBRE DECIMAL(20,4) NULL,
     FEE_OPV DECIMAL(20,4) NULL,
     FEE_Topup DECIMAL(20,4) NULL,
-    UsePromotionFeeLimits BIT NOT NULL DEFAULT(0),
+    UsePromotionFeeLimits BIT NULL,
     MIN_FEE DECIMAL(20,2) NULL,
     MAX_FEE DECIMAL(20,2) NULL,
-    MAX_FEE_RESIDENT DECIMAL(20,2) NULL,
-    MAX_FEE_NON_RESIDENT DECIMAL(20,2) NULL,
-    SKIP_MASTER_DISCOUNT BIT NOT NULL DEFAULT(1)
+    SKIP_MASTER_DISCOUNT BIT NULL
 );
 
 INSERT @PromotionSeeds(PromotionKey,PromotionDisplayName)
 VALUES
     (N'Aayan Promotion',N'Aayan Promotion'),
     (N'Abu Dhabi Promotion',N'Abu Dhabi Promotion'),
-    (N'Aggregator–Equity Release–Standard',N'Aggregator–Equity Release–Standard'),
-    (N'Aggregator–NSTL–Equity Release',N'Aggregator–NSTL–Equity Release'),
-    (N'Aggregator–STL–Equity Release',N'Aggregator–STL–Equity Release'),
+    (N'Aggregator-Equity Release-Standard',N'Aggregator-Equity Release-Standard'),
+    (N'Aggregator-NSTL-Equity Release',N'Aggregator-NSTL-Equity Release'),
+    (N'Aggregator-STL-Equity Release',N'Aggregator-STL-Equity Release'),
     (N'Al Dar Properties Promotion',N'Al Dar Properties Promotion'),
-    (N'AL Habtoor City Promotion',N'AL Habtoor City Promotion'),
     (N'APC Promotion',N'APC Promotion'),
     (N'ARADA Promotion',N'ARADA Promotion'),
-    (N'Asas Holding Promotion',N'Asas Holding Promotion'),
     (N'Azizi Developments Promotion',N'Azizi Developments Promotion'),
     (N'BADR OPF Promotion',N'BADR OPF Promotion'),
     (N'BADR Promotion',N'BADR Promotion'),
     (N'Bloom Holding Promotion',N'Bloom Holding Promotion'),
     (N'Bloom Holdings Promotion',N'Bloom Holdings Promotion'),
-    (N'Buyouts – Evaluation Fee Waived',N'Buyouts – Evaluation Fee Waived'),
+    (N'Buyouts - Evaluation Fee Waived',N'Buyouts - Evaluation Fee Waived'),
+    (N'Credit Zone Mortgage Broker Promotion',N'Credit Zone Mortgage Broker Promotion'),
     (N'DEYAAR Promotion',N'DEYAAR Promotion'),
     (N'Dhafir Development and Contracting Promotion',N'Dhafir Development and Contracting Promotion'),
     (N'DIB Sustainable NSTL Promotion',N'DIB Sustainable NSTL Promotion'),
     (N'DIB Sustainable STL Promotion',N'DIB Sustainable STL Promotion'),
     (N'Dubai South Properties Promotion',N'Dubai South Properties Promotion'),
-    (N'EMAAR Subvention',N'EMAAR Subvention'),
     (N'GGICO Promotion',N'GGICO Promotion'),
-    (N'Hamilton international consultant Promotion',N'Hamilton international consultant Promotion'),
+    (N'Hamilton international mortgage consultant Promotion',N'Hamilton international mortgage consultant Promotion'),
     (N'Home Matters consultancy Promotion',N'Home Matters consultancy Promotion'),
     (N'Hydra Properties LLC Promotion',N'Hydra Properties LLC Promotion'),
     (N'IGO Property Development Promotion',N'IGO Property Development Promotion'),
     (N'Independent finance Promotion',N'Independent finance Promotion'),
     (N'LANTANA Promotion',N'LANTANA Promotion'),
+    (N'Home Finance Plus',N'Home Finance Plus'),
     (N'Lion Mortgage consultants Promotion',N'Lion Mortgage consultants Promotion'),
-    (N'MAF Promotion (Al Zahia)',N'MAF Promotion (Al Zahia)'),
     (N'Mumayaz Promotion',N'Mumayaz Promotion'),
     (N'Nakheel PJSC Promotion',N'Nakheel PJSC Promotion'),
+    (N'Others',N'Others'),
     (N'Processing Fee Promotion',N'Processing Fee Promotion'),
     (N'Processing Fee Promotion 0.50%',N'Processing Fee Promotion 0.50%'),
     (N'Promotional Rate with Fees - NSTL',N'Promotional Rate with Fees - NSTL'),
     (N'Promotional Rate with Fees - STL',N'Promotional Rate with Fees - STL'),
-    (N'RAMADAN - NSTL Buyout',N'RAMADAN - NSTL Buyout'),
-    (N'RAMADAN - STL Buyout',N'RAMADAN - STL Buyout'),
-    (N'Select Group Promotion',N'Select Group Promotion'),
-    (N'Seven Tides Promotion',N'Seven Tides Promotion'),
     (N'SLS WoW Dubai Promotion',N'SLS WoW Dubai Promotion'),
-    (N'TDIC Promotion',N'TDIC Promotion'),
     (N'TopUp Promotion',N'TopUp Promotion'),
-    (N'Aggregator - GHP - Equity Release',N'Aggregator - GHP - Equity Release'),
-    (N'STL - 100% Processing Fee Discount',N'STL - 100% Processing Fee Discount'),
-    (N'NSTL - 0.75% Processing Fee',N'NSTL - 0.75% Processing Fee'),
-    (N'Direct Customer - NSTL - Equity Release',N'Direct Customer - NSTL - Equity Release'),
-    (N'GHP - STL - 100% Processing Fee Discount',N'GHP - STL - 100% Processing Fee Discount'),
-    (N'GHP - NSTL - 100% Processing Fee Discount',N'GHP - NSTL - 100% Processing Fee Discount'),
-    (N'Abu Dhabi Developers - Final Payment - 100% Processing Fee Discount',N'Abu Dhabi Developers - Final Payment - 100% Processing Fee Discount'),
-    (N'Nest & Wajaha - 50% Processing Fee Discount',N'Nest & Wajaha - 50% Processing Fee Discount');
+    (N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount',N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount'),
+    (N'Aggregator-GHP-Equity Release',N'Aggregator-GHP-Equity Release'),
+    (N'GHP-NSTL-100% Processing Fee Discount (Resident)',N'GHP-NSTL-100% Processing Fee Discount (Resident)'),
+    (N'GHP-NSTL-100% Processing Fee Discount (Non-Resident)',N'GHP-NSTL-100% Processing Fee Discount (Non-Resident)'),
+    (N'GHP-STL-100% Processing Fee Discount (Resident)',N'GHP-STL-100% Processing Fee Discount (Resident)'),
+    (N'GHP-STL-100% Processing Fee Discount (Non-Resident)',N'GHP-STL-100% Processing Fee Discount (Non-Resident)'),
+    (N'Nest & Wajaha-50% Processing Fee Discount',N'Nest & Wajaha-50% Processing Fee Discount'),
+    (N'NSTL-0.75% Processing Fee (Resident)',N'NSTL-0.75% Processing Fee (Resident)'),
+    (N'Direct Customer-NSTL-Equity Release',N'Direct Customer-NSTL-Equity Release'),
+    (N'STL-100% Processing Fee Discount (Resident)',N'STL-100% Processing Fee Discount (Resident)'),
+    (N'STL-100% Processing Fee Discount (Non-Resident)',N'STL-100% Processing Fee Discount (Non-Resident)'),
+    (N'NSTL-0.75% Processing Fee (Non-Resident)',N'NSTL-0.75% Processing Fee (Non-Resident)');
 
 UPDATE @PromotionSeeds
-SET DiscountPerc=100,SKIP_MASTER_DISCOUNT=0
+SET ApplyConfiguration=1,DiscountPerc=100,SKIP_MASTER_DISCOUNT=0
 WHERE PromotionKey IN
     (N'BADR OPF Promotion',N'BADR Promotion',N'Processing Fee Promotion',
      N'DIB Sustainable STL Promotion');
 
 UPDATE @PromotionSeeds
-SET DiscountPerc=50,SKIP_MASTER_DISCOUNT=0
+SET ApplyConfiguration=1,DiscountPerc=50,SKIP_MASTER_DISCOUNT=0
 WHERE PromotionKey IN
-    (N'DIB Sustainable NSTL Promotion',N'Promotional Rate with Fees - NSTL',
-     N'RAMADAN - STL Buyout');
+    (N'DIB Sustainable NSTL Promotion',N'Promotional Rate with Fees - NSTL');
 
 UPDATE @PromotionSeeds
-SET DiscountPerc=75,SKIP_MASTER_DISCOUNT=0,UsePromotionFeeLimits=1
+SET ApplyConfiguration=1,DiscountPerc=75,SKIP_MASTER_DISCOUNT=0,UsePromotionFeeLimits=1
 WHERE PromotionKey=N'Promotional Rate with Fees - STL';
 
 UPDATE @PromotionSeeds
-SET UsePromotionFeeLimits=1
+SET ApplyConfiguration=1,UsePromotionFeeLimits=1
 WHERE PromotionKey=N'Promotional Rate with Fees - NSTL';
 
 UPDATE @PromotionSeeds
-SET UsePromotionFeeRates=1,
+SET ApplyConfiguration=1,UsePromotionFeeRates=1,
     FEE_APV=0,FEE_Buyout=0,FEE_Cashout=0,FEE_Equity=0,FEE_FV=0,
     FEE_MBRE=0,FEE_OPV=0,FEE_Topup=0.50,
     UsePromotionFeeLimits=1,MIN_FEE=5000,SKIP_MASTER_DISCOUNT=1
 WHERE PromotionKey=N'TopUp Promotion';
 
 UPDATE @PromotionSeeds
-SET DiscountPerc=25,SKIP_MASTER_DISCOUNT=0,UsePromotionFeeLimits=1,MIN_FEE=5000
+SET ApplyConfiguration=1,DiscountPerc=25,SKIP_MASTER_DISCOUNT=0,
+    UsePromotionFeeLimits=1,MIN_FEE=5000
 WHERE PromotionKey=N'APC Promotion';
 
 UPDATE @PromotionSeeds
-SET DiscountPerc=100,SKIP_MASTER_DISCOUNT=0,UsePromotionFeeLimits=1,
-    MIN_FEE=0,MAX_FEE=100000,
-    MAX_FEE_RESIDENT=100000,MAX_FEE_NON_RESIDENT=999999999
-WHERE PromotionKey=N'STL - 100% Processing Fee Discount';
+SET ApplyConfiguration=1,DiscountPerc=100,SKIP_MASTER_DISCOUNT=0,
+    UsePromotionFeeLimits=1,MIN_FEE=0,MAX_FEE=100000
+WHERE PromotionKey=N'STL-100% Processing Fee Discount (Resident)';
 
 UPDATE @PromotionSeeds
-SET UsePromotionFeeRates=1,FEE_FV=0.75,SKIP_MASTER_DISCOUNT=1,
-    UsePromotionFeeLimits=1,MIN_FEE=5000,MAX_FEE=100000,
-    MAX_FEE_RESIDENT=100000,MAX_FEE_NON_RESIDENT=999999999
-WHERE PromotionKey=N'NSTL - 0.75% Processing Fee';
+SET ApplyConfiguration=1,DiscountPerc=100,SKIP_MASTER_DISCOUNT=0,
+    UsePromotionFeeLimits=1,MIN_FEE=0,MAX_FEE=999999999
+WHERE PromotionKey=N'STL-100% Processing Fee Discount (Non-Resident)';
 
 UPDATE @PromotionSeeds
-SET UsePromotionFeeRates=1,FEE_FV=0.75,FEE_Equity=1.25,SKIP_MASTER_DISCOUNT=1
-WHERE PromotionKey=N'Direct Customer - NSTL - Equity Release';
+SET ApplyConfiguration=1,UsePromotionFeeRates=1,FEE_FV=0.75,SKIP_MASTER_DISCOUNT=1,
+    UsePromotionFeeLimits=1,MIN_FEE=5000,MAX_FEE=100000
+WHERE PromotionKey=N'NSTL-0.75% Processing Fee (Resident)';
 
 UPDATE @PromotionSeeds
-SET DiscountPerc=100,SKIP_MASTER_DISCOUNT=0,UsePromotionFeeLimits=1,
-    MAX_FEE_RESIDENT=100000,MAX_FEE_NON_RESIDENT=999999999
+SET ApplyConfiguration=1,UsePromotionFeeRates=1,FEE_FV=0.75,SKIP_MASTER_DISCOUNT=1,
+    UsePromotionFeeLimits=1,MIN_FEE=5000,MAX_FEE=999999999
+WHERE PromotionKey=N'NSTL-0.75% Processing Fee (Non-Resident)';
+
+UPDATE @PromotionSeeds
+SET ApplyConfiguration=1,DiscountPerc=100,SKIP_MASTER_DISCOUNT=0,
+    UsePromotionFeeLimits=1,MAX_FEE=100000
 WHERE PromotionKey IN
-    (N'GHP - STL - 100% Processing Fee Discount',
-     N'GHP - NSTL - 100% Processing Fee Discount');
+    (N'GHP-NSTL-100% Processing Fee Discount (Resident)',
+     N'GHP-STL-100% Processing Fee Discount (Resident)');
 
 UPDATE @PromotionSeeds
-SET DiscountPerc=100,SKIP_MASTER_DISCOUNT=0
-WHERE PromotionKey=N'Abu Dhabi Developers - Final Payment - 100% Processing Fee Discount';
-
-UPDATE @PromotionSeeds
-SET DiscountPerc=50,SKIP_MASTER_DISCOUNT=0
-WHERE PromotionKey=N'Nest & Wajaha - 50% Processing Fee Discount';
-
-UPDATE @PromotionSeeds
-SET UsePromotionFeeRates=1,FEE_Equity=1.25,UsePromotionFeeLimits=1,
-    MIN_FEE=5000,MAX_FEE=999999999,SKIP_MASTER_DISCOUNT=1
+SET ApplyConfiguration=1,DiscountPerc=100,SKIP_MASTER_DISCOUNT=0,
+    UsePromotionFeeLimits=1,MAX_FEE=999999999
 WHERE PromotionKey IN
-    (N'Aggregator–Equity Release–Standard',N'Aggregator–STL–Equity Release',
-     N'Aggregator–NSTL–Equity Release');
+    (N'GHP-NSTL-100% Processing Fee Discount (Non-Resident)',
+     N'GHP-STL-100% Processing Fee Discount (Non-Resident)');
+
+UPDATE @PromotionSeeds
+SET ApplyConfiguration=1,UsePromotionFeeRates=1,FEE_FV=0.75,FEE_Equity=1.25,
+    SKIP_MASTER_DISCOUNT=1
+WHERE PromotionKey=N'Direct Customer-NSTL-Equity Release';
+
+UPDATE @PromotionSeeds
+SET ApplyConfiguration=1,DiscountPerc=100,SKIP_MASTER_DISCOUNT=0
+WHERE PromotionKey=N'Abu Dhabi Developers-Final Payment-100% Processing Fee Discount';
+
+UPDATE @PromotionSeeds
+SET ApplyConfiguration=1,DiscountPerc=50,SKIP_MASTER_DISCOUNT=0
+WHERE PromotionKey=N'Nest & Wajaha-50% Processing Fee Discount';
+
+UPDATE @PromotionSeeds
+SET ApplyConfiguration=1,UsePromotionFeeRates=1,FEE_Equity=1.25,
+    UsePromotionFeeLimits=1,MIN_FEE=5000,MAX_FEE=999999999,SKIP_MASTER_DISCOUNT=1
+WHERE PromotionKey IN
+    (N'Aggregator-Equity Release-Standard',N'Aggregator-STL-Equity Release',
+     N'Aggregator-NSTL-Equity Release');
 
 UPDATE @PromotionSeeds
 SET FEE_FV=0.75
-WHERE PromotionKey=N'Aggregator–NSTL–Equity Release';
+WHERE PromotionKey=N'Aggregator-NSTL-Equity Release';
 
 UPDATE @PromotionSeeds
-SET UsePromotionFeeRates=1,FEE_Equity=1.25,SKIP_MASTER_DISCOUNT=1
-WHERE PromotionKey=N'Aggregator - GHP - Equity Release';
+SET ApplyConfiguration=1,UsePromotionFeeRates=1,FEE_Equity=1.25,SKIP_MASTER_DISCOUNT=1
+WHERE PromotionKey=N'Aggregator-GHP-Equity Release';
+
+UPDATE @PromotionSeeds
+SET ApplyConfiguration=1,UsePromotionFeeRates=1,FEE_FV=0.75,SKIP_MASTER_DISCOUNT=1
+WHERE PromotionKey=N'Promotional Rate with Fees - NSTL';
 
 BEGIN TRY
     BEGIN TRANSACTION;
 
+    ;WITH DuplicatePromotionKeys AS
+    (
+        SELECT Master.SRNO,
+            ROW_NUMBER() OVER
+            (
+                PARTITION BY Master.PromotionName
+                ORDER BY CASE WHEN Master.Status=N'A' THEN 0 ELSE 1 END,Master.SRNO
+            ) AS DuplicateSequence
+        FROM dbo.Lead_Promotion_master Master WITH(UPDLOCK,HOLDLOCK)
+        WHERE EXISTS
+        (
+            SELECT 1 FROM @PromotionSeeds Seed
+            WHERE Seed.PromotionKey=Master.PromotionName
+        )
+    )
+    DELETE FROM DuplicatePromotionKeys WHERE DuplicateSequence>1;
+
     UPDATE Master
     SET PromotionDisplayName=Seed.PromotionDisplayName,
-        DiscountPerc=Seed.DiscountPerc,
-        UsePromotionFeeRates=Seed.UsePromotionFeeRates,
+        Status=N'A',
+        UpdatedBy_user=N'SYSTEM',Updatedon_Date=GETDATE()
+    FROM dbo.Lead_Promotion_master Master WITH(UPDLOCK,HOLDLOCK)
+    JOIN @PromotionSeeds Seed ON Seed.PromotionKey=Master.PromotionName;
+
+    UPDATE Master
+    SET DiscountPerc=COALESCE(Seed.DiscountPerc,Master.DiscountPerc),
+        UsePromotionFeeRates=COALESCE(Seed.UsePromotionFeeRates,Master.UsePromotionFeeRates),
         FEE_APV=Seed.FEE_APV,FEE_Buyout=Seed.FEE_Buyout,
         FEE_Cashout=Seed.FEE_Cashout,FEE_Equity=Seed.FEE_Equity,
         FEE_FV=Seed.FEE_FV,FEE_MBRE=Seed.FEE_MBRE,
         FEE_OPV=Seed.FEE_OPV,FEE_Topup=Seed.FEE_Topup,
-        UsePromotionFeeLimits=Seed.UsePromotionFeeLimits,
+        UsePromotionFeeLimits=COALESCE(Seed.UsePromotionFeeLimits,Master.UsePromotionFeeLimits),
         MIN_FEE=Seed.MIN_FEE,MAX_FEE=Seed.MAX_FEE,
-        MAX_FEE_RESIDENT=Seed.MAX_FEE_RESIDENT,
-        MAX_FEE_NON_RESIDENT=Seed.MAX_FEE_NON_RESIDENT,
-        SKIP_MASTER_DISCOUNT=Seed.SKIP_MASTER_DISCOUNT,
+        SKIP_MASTER_DISCOUNT=COALESCE(Seed.SKIP_MASTER_DISCOUNT,Master.SKIP_MASTER_DISCOUNT),
         UpdatedBy_user=N'SYSTEM',Updatedon_Date=GETDATE()
     FROM dbo.Lead_Promotion_master Master WITH(UPDLOCK,HOLDLOCK)
-    JOIN @PromotionSeeds Seed
-      ON REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Master.PromotionName)),
-            NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
-       = REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Seed.PromotionKey)),
-            NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-');
+    JOIN @PromotionSeeds Seed ON Seed.PromotionKey=Master.PromotionName
+    WHERE Seed.ApplyConfiguration=1;
 
     DECLARE @MaxSRNO INT;
     SELECT @MaxSRNO=ISNULL(MAX(SRNO),0)
@@ -237,27 +273,31 @@ BEGIN TRY
         (
             SELECT 1
             FROM dbo.Lead_Promotion_master Master WITH(UPDLOCK,HOLDLOCK)
-            WHERE REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Master.PromotionName)),
-                    NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
-                = REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Seed.PromotionKey)),
-                    NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+            WHERE Master.PromotionName=Seed.PromotionKey
         )
     )
     INSERT dbo.Lead_Promotion_master
         (SRNO,PromotionName,PromotionDisplayName,DiscountPerc,StartDate,EndDate,
          Createdby_user,Createdon_date,Status,UsePromotionFeeRates,
          FEE_APV,FEE_Buyout,FEE_Cashout,FEE_Equity,FEE_FV,FEE_MBRE,FEE_OPV,FEE_Topup,
-         UsePromotionFeeLimits,MIN_FEE,MAX_FEE,MAX_FEE_RESIDENT,MAX_FEE_NON_RESIDENT,
+         UsePromotionFeeLimits,MIN_FEE,MAX_FEE,
          SKIP_MASTER_DISCOUNT)
     SELECT @MaxSRNO+Missing.RowNumber,Missing.PromotionKey,Missing.PromotionDisplayName,
-        Missing.DiscountPerc,NULL,NULL,N'SYSTEM',GETDATE(),N'A',
-        Missing.UsePromotionFeeRates,
+        COALESCE(Missing.DiscountPerc,0),NULL,NULL,N'SYSTEM',GETDATE(),N'A',
+        COALESCE(Missing.UsePromotionFeeRates,0),
         Missing.FEE_APV,Missing.FEE_Buyout,Missing.FEE_Cashout,Missing.FEE_Equity,
         Missing.FEE_FV,Missing.FEE_MBRE,Missing.FEE_OPV,Missing.FEE_Topup,
-        Missing.UsePromotionFeeLimits,Missing.MIN_FEE,Missing.MAX_FEE,
-        Missing.MAX_FEE_RESIDENT,Missing.MAX_FEE_NON_RESIDENT,
-        Missing.SKIP_MASTER_DISCOUNT
+        COALESCE(Missing.UsePromotionFeeLimits,0),Missing.MIN_FEE,Missing.MAX_FEE,
+        COALESCE(Missing.SKIP_MASTER_DISCOUNT,1)
     FROM Missing;
+
+    DELETE Master
+    FROM dbo.Lead_Promotion_master Master
+    WHERE NOT EXISTS
+    (
+        SELECT 1 FROM @PromotionSeeds Seed
+        WHERE Seed.PromotionKey=Master.PromotionName
+    );
 
     DECLARE @ValidationRuleId INT;
     SELECT @ValidationRuleId=RuleId
@@ -289,6 +329,47 @@ BEGIN TRY
         (@ValidationRuleId,N'Aggregator-Equity Release-Standard'),
         (@ValidationRuleId,N'Aggregator-STL-Equity Release');
 
+    DECLARE @ResidencyRuleId INT;
+    SELECT @ResidencyRuleId=RuleId
+    FROM dbo.Lead_Promotion_Validation_Rule WITH(UPDLOCK,HOLDLOCK)
+    WHERE RuleName=N'Promotion residency selection';
+    IF @ResidencyRuleId IS NULL
+    BEGIN
+        INSERT dbo.Lead_Promotion_Validation_Rule(RuleName,ErrorMessage,IsEnabled)
+        VALUES(N'Promotion residency selection',
+            N'The selected promotion does not match the customer residency type.',1);
+        SET @ResidencyRuleId=SCOPE_IDENTITY();
+    END
+    ELSE
+        UPDATE dbo.Lead_Promotion_Validation_Rule
+        SET ErrorMessage=N'The selected promotion does not match the customer residency type.',
+            IsEnabled=1
+        WHERE RuleId=@ResidencyRuleId;
+
+    DELETE dbo.Lead_Promotion_Validation_Condition WHERE RuleId=@ResidencyRuleId;
+    DELETE dbo.Lead_Promotion_Validation_Allowed WHERE RuleId=@ResidencyRuleId;
+    INSERT dbo.Lead_Promotion_Validation_Condition
+        (RuleId,ConditionGroup,ConditionSequence,SourceSchema,SourceTable,LeadKeyColumn,SourceField,ExpectedValue)
+    VALUES
+        (@ResidencyRuleId,1,1,N'dbo',N'LEAD_DETAILS_FINANCE',N'lead_no',N'lead_fin_promotiontype',
+            N'GHP-NSTL-100% Processing Fee Discount (Resident)~GHP-NSTL-100% Processing Fee Discount (Non-Resident)~GHP-STL-100% Processing Fee Discount (Resident)~GHP-STL-100% Processing Fee Discount (Non-Resident)~NSTL-0.75% Processing Fee (Resident)~NSTL-0.75% Processing Fee (Non-Resident)~STL-100% Processing Fee Discount (Resident)~STL-100% Processing Fee Discount (Non-Resident)'),
+        (@ResidencyRuleId,1,2,N'dbo',N'lead_details',N'lead_no',N'CUSTOMER_RES_TYPE',
+            N'Resident~Resident - Company'),
+        (@ResidencyRuleId,2,1,N'dbo',N'LEAD_DETAILS_FINANCE',N'lead_no',N'lead_fin_promotiontype',
+            N'GHP-NSTL-100% Processing Fee Discount (Resident)~GHP-NSTL-100% Processing Fee Discount (Non-Resident)~GHP-STL-100% Processing Fee Discount (Resident)~GHP-STL-100% Processing Fee Discount (Non-Resident)~NSTL-0.75% Processing Fee (Resident)~NSTL-0.75% Processing Fee (Non-Resident)~STL-100% Processing Fee Discount (Resident)~STL-100% Processing Fee Discount (Non-Resident)'),
+        (@ResidencyRuleId,2,2,N'dbo',N'lead_details',N'lead_no',N'CUSTOMER_RES_TYPE',
+            N'Non-Resident~Non-Resident - Company');
+    INSERT dbo.Lead_Promotion_Validation_Allowed(RuleId,PromotionName)
+    VALUES
+        (@ResidencyRuleId,N'GHP-NSTL-100% Processing Fee Discount (Resident)'),
+        (@ResidencyRuleId,N'GHP-NSTL-100% Processing Fee Discount (Non-Resident)'),
+        (@ResidencyRuleId,N'GHP-STL-100% Processing Fee Discount (Resident)'),
+        (@ResidencyRuleId,N'GHP-STL-100% Processing Fee Discount (Non-Resident)'),
+        (@ResidencyRuleId,N'NSTL-0.75% Processing Fee (Resident)'),
+        (@ResidencyRuleId,N'NSTL-0.75% Processing Fee (Non-Resident)'),
+        (@ResidencyRuleId,N'STL-100% Processing Fee Discount (Resident)'),
+        (@ResidencyRuleId,N'STL-100% Processing Fee Discount (Non-Resident)');
+
     COMMIT TRANSACTION;
 END TRY
 BEGIN CATCH
@@ -304,15 +385,12 @@ SELECT Master.SRNO,Master.PromotionName,Master.PromotionDisplayName,
     Master.UsePromotionFeeRates,Master.FEE_APV,Master.FEE_Buyout,Master.FEE_Cashout,
     Master.FEE_Equity,Master.FEE_FV,Master.FEE_MBRE,Master.FEE_OPV,Master.FEE_Topup,
     Master.UsePromotionFeeLimits,Master.MIN_FEE,Master.MAX_FEE,
-    Master.MAX_FEE_RESIDENT,Master.MAX_FEE_NON_RESIDENT,Master.SKIP_MASTER_DISCOUNT
+    Master.SKIP_MASTER_DISCOUNT
 FROM dbo.Lead_Promotion_master Master
 WHERE EXISTS
 (
     SELECT 1 FROM @PromotionSeeds Seed
-    WHERE REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Master.PromotionName)),
-            NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
-        = REPLACE(REPLACE(REPLACE(REPLACE(LTRIM(RTRIM(Seed.PromotionKey)),
-            NCHAR(8209),N'-'),NCHAR(8211),N'-'),NCHAR(8212),N'-'),N' - ',N'-')
+    WHERE Seed.PromotionKey=Master.PromotionName
 )
 ORDER BY Master.PromotionName,Master.SRNO;
 GO
