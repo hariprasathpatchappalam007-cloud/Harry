@@ -1,54 +1,7 @@
-Read skill `run-tests`
-Completed with input: {"skill":"run-tests"}
+This error is in the SME FlexService account-currency lookup, not in the scheduler. During SME source refresh, the SOAP request exceeded HttpClient’s 100-second timeout. The SME cycle then failed, so it did not continue to later processing steps. There is no retry in this call path.
 
-I’ll trace the schedule eligibility and one-run-per-day logic alongside the regular-cycle tests and validation, then fix the cause and run the focused worker tests.
+Check that the configured FlexService endpoint is reachable from the worker host and service account, and ask the FlexService/network team to check for a slow or stalled request at the logged time. Increasing the timeout alone may only delay the failure.
 
-Read 
-Completed with input: {
-  "path": "C:\\Users\\Abinaya\\source\\GITHub\\DIBcharges\\src\\DIBCharges.Worker\\Worker.cs"
-}
+Regular is checked before SME, independently. It starts only when enabled, the host’s local time has reached its configured time, and today matches ChargeSchedule:Regular:DayOfMonth. If that date/time condition wasn’t met, no Regular start is expected. Check the startup log’s enabled values and look for a Starting Regular event; config changes require restarting the worker.
 
-Read 
-Completed with input: {
-  "path": "C:\\Users\\Abinaya\\source\\GITHub\\DIBcharges\\src\\DIBCharges.Worker\\ChargeScheduleOptions.cs"
-}
-
-Find files matching `**/*Worker*Tests.cs`
-
-Search for `IsDue|Regular|Sme|lastAttempted|ChargeCycleRequest|DayOfMonth`
-
-Search for `Regular|Sme|IsDue|ChargeSchedule`
-
-Find files matching `*.cs`
-
-Read 
-Completed with input: {
-  "path": "C:\\Users\\Abinaya\\source\\GITHub\\DIBcharges\\tests\\DIBCharges.Worker.Tests\\DIBCharges.Worker.Tests.csproj"
-}
-
-Search for `new Worker|Worker\(`
-
-Search for `RegularFilePrefix|RegularOutputDirectory|RegularArchiveDirectory|ProcessAsync\(`
-
-The worker code already treats regular and SME independently, but the prior startup log showed its content root was `C:\Users\Spuser05` while the executable/config were under `C:\DIBCharges`. I’ll make configuration load from the executable’s directory, so the intended schedule settings are read regardless of the launch directory.
-
-Edit , 
-
-Ran terminal command: dotnet --version
-
-Find files matching `{global.json,Directory.Build.props,Directory.Packages.props}`
-
-Read 
-Completed with input: {
-  "path": "C:\\Users\\Abinaya\\source\\GITHub\\DIBcharges\\tests\\DIBCharges.Worker.Tests\\DIBCharges.Worker.Tests.csproj"
-}
-
-Ran terminal command: dotnet test .\tests\DIBCharges.Worker.Tests\DIBCharges.Worker.Tests.csproj --configuration Release
-
-I found a configuration-loading issue: the worker used the **shell’s current directory** as its content root. In the earlier startup output, that was `C:\Users\Spuser05`, not the executable directory `C:\DIBCharges`. As a result, settings in `C:\DIBCharges\appsettings.json` might not be loaded.
-
-I changed `Program.cs` to load configuration from the directory containing the executable, and documented this in the `deployment guide`. **Republish and restart the worker** to apply the change; the startup log should show `Content root path: C:\DIBCharges` and both schedules’ enabled values.
-
-The schedule logic runs Regular only on its configured `DayOfMonth`, at or after its configured time. SME runs daily at or after its configured time. So if Regular is set for the 15th, it won’t run on the 4th just because it is enabled.
-
-Validation: all 10 worker tests passed. If the startup log confirms Regular is enabled and today matches its configured day/time, check for a `Starting Regular` or `Regular charge cycle ... failed` log entry to diagnose a processing failure.
+One operational detail: a failed cycle is marked attempted for that day, so SME won’t retry until the worker restarts or the date changes. A retry policy should be agreed before changing that behavior.
