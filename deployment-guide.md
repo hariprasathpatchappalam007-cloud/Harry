@@ -85,7 +85,7 @@ Run the screenshot-derived maintenance client from `artifacts\requirement-deskto
 
 ## 4. Configure the Service
 
-Edit `appsettings.json` in the published directory. The regular and SME schedules are disabled by default:
+Edit `appsettings.json` in the published directory. The worker loads configuration from the directory containing its executable, regardless of the shell's current directory. The regular and SME schedules are disabled by default:
 
 - `ChargeSchedule:Regular:Enabled` controls the configured day-of-month run. Its charge month is the previous calendar month.
 - `ChargeSchedule:Sme:Enabled` controls the SME run. Its charge month is the current calendar month.
