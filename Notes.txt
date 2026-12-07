@@ -1,9 +1,9 @@
-Dear Yahia,
+SELECT DB_NAME() AS CurrentDatabase, SUSER_SNAME() AS ConnectedLogin;
 
-The original issue reported was that the DDA was marked as Rejected. This has now been rectified, and the DDA status is updated to Active with the DDA Reference Number.
-
-Regarding the two records, as long as both records have the same Mandate Reference Number, this is not an issue. However, if the two records have different Mandate Reference Numbers, then it needs to be investigated.
-
-If the Operations team still considers this a concern, please let us know so that we can provide the same clarification to them directly.
-
-Regards,
+SELECT s.name AS SchemaName, o.name AS ObjectName, o.type_desc AS ObjectType
+FROM sys.objects AS o
+JOIN sys.schemas AS s ON s.schema_id = o.schema_id
+WHERE o.name IN (
+    'CHARGECATEGORIES', 'POLICIES', 'PRICINGMETHOD', 'PRICINGTYPES'
+)
+ORDER BY o.name, s.name;
