@@ -1,8 +1,9 @@
-Dear Soorya,
+Dear Yahia,
 
-The following activities have been completed:
+The original issue reported was that the DDA was marked as Rejected. This has now been rectified, and the DDA status is updated to Active with the DDA Reference Number.
 
-1. Unit testing has been completed for the Worker Service migrated to .NET 10.
-2. The DIB Charges Windows Application has also been migrated to .NET 10. The required credentials have been shared.
+Regarding the two records, as long as both records have the same Mandate Reference Number, this is not an issue. However, if the two records have different Mandate Reference Numbers, then it needs to be investigated.
 
-Please hand over both applications to the QA team for further testing.
+If the Operations team still considers this a concern, please let us know so that we can provide the same clarification to them directly.
+
+Regards,
