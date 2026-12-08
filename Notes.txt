@@ -3,7 +3,10 @@ SET YourColumn =
     CAST(YourColumn AS VARCHAR(MAX))
     + CHAR(13) + CHAR(10)
     + 'DSR Restored through DMGT-2790 from '
+    + '<span style="background-color:red;">'
     + CAST(OldDSR AS VARCHAR(50))
-    + ' to '
+    + '</span> to '
+    + '<span style="background-color:yellow;">'
     + CAST(NewDSR AS VARCHAR(50))
+    + '</span>'
 WHERE ID = 123;
