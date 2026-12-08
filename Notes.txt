@@ -1,9 +1,9 @@
-SELECT DB_NAME() AS CurrentDatabase, SUSER_SNAME() AS ConnectedLogin;
-
-SELECT s.name AS SchemaName, o.name AS ObjectName, o.type_desc AS ObjectType
-FROM sys.objects AS o
-JOIN sys.schemas AS s ON s.schema_id = o.schema_id
-WHERE o.name IN (
-    'CHARGECATEGORIES', 'POLICIES', 'PRICINGMETHOD', 'PRICINGTYPES'
-)
-ORDER BY o.name, s.name;
+UPDATE YourTable
+SET YourColumn =
+    CAST(YourColumn AS VARCHAR(MAX))
+    + CHAR(13) + CHAR(10)
+    + 'DSR Restored through DMGT-2790 from '
+    + CAST(OldDSR AS VARCHAR(50))
+    + ' to '
+    + CAST(NewDSR AS VARCHAR(50))
+WHERE ID = 123;
