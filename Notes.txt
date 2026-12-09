@@ -1,6 +1,9 @@
-Dear Talha,
-As part of the go-live prerequisites, access to the newly created page CAS_QRCodeCreator.aspx must be granted under the role cas_ops_qrcode_maker.
-Please raise a work order to enable the required access.
-The new page's user manual is attached for reference (it does not cover access provisioning).
-Regards,
+Dear Hadee,
 
+The issue was resolved in August, and sanity testing was requested with Basant on 15-Aug.
+
+Please check with Basant if the sanity testing was missed. This is not pending from our team's side.
+
+Kindly liaise with Basant regarding these business cases, as he has already tested and certified them for Production deployment.
+
+Regards,
