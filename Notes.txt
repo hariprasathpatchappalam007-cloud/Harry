@@ -1,9 +1,0 @@
-Dear Hadee,
-
-The issue was resolved in August, and sanity testing was requested with Basant on 15-Aug.
-
-Please check with Basant if the sanity testing was missed. This is not pending from our team's side.
-
-Kindly liaise with Basant regarding these business cases, as he has already tested and certified them for Production deployment.
-
-Regards,
