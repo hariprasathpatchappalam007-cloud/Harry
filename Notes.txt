@@ -1,5 +1,8 @@
-Dear Dalip,
+Dear Raheem,
 
-The implementation is currently in progress.
+- At the Data Entry stage, a validation is in place to check whether the total amount matches.
+- However, this validation is not available at the Level-6 (RCD) stage.
 
-As a temporary workaround, you can advise the user to retain the Negative Waiver amount.
+Therefore, kindly request the RCD team to retain the negative waiver amount of **-14,700**, as shown in the attached screenshot.
+
+Thank you.
