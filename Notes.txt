@@ -1,8 +1,11 @@
 Dear Raheem,
 
-- At the Data Entry stage, a validation is in place to check whether the total amount matches.
-- However, this validation is not available at the Level-6 (RCD) stage.
+By default, the Save and Update button will be disabled.
 
-Therefore, kindly request the RCD team to retain the negative waiver amount of **-14,700**, as shown in the attached screenshot.
+You need to click the Select button to enable the Save and Update button.
 
-Thank you.
+Please refer to the attached screenshots for comparison:
+
+Before clicking the Select button.
+
+After clicking the Select button.
