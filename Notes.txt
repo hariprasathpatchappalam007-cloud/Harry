@@ -1,9 +1,9 @@
-Dear Abas,
+Dear Shuaib,
 
-Could you please share the output of the below query?
+The Archival job is failing in Production due to the missing `SET QUOTED_IDENTIFIER ON` statement in the attached procedure.
 
-This will help us investigate the default settings of the user executing the procedure, particularly whether the `QUOTED_IDENTIFIER` setting is enabled for that user.
+The root cause is explained in the email below. I have attached the updated procedure with this setting added.
 
-In the lower environment, this setting is enabled by default. Since `QUOTED_IDENTIFIER` was not explicitly specified in the procedure, we would like to verify whether the same setting is enabled for the user executing it.
+Could you please review and approve its execution in Production to resolve the issue?
 
-Thanks.
+Thank you.
