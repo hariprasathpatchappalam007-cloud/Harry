@@ -1,11 +1,7 @@
-Dear Raheem,
+Dear Abas,
 
-By default, the Save and Update button will be disabled.
+As the RTB team does not have access to the procedure, we are unable to check the quote identifier.
 
-You need to click the Select button to enable the Save and Update button.
+Could you please execute the below query and share the results with us?
 
-Please refer to the attached screenshots for comparison:
-
-Before clicking the Select button.
-
-After clicking the Select button.
+Thanks.
