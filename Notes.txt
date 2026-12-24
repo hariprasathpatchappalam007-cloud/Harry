@@ -1,5 +1,9 @@
-Dear Pradeep,
+Dear Abas,
 
-Following the meeting held on Tuesday, we have revised the FSD to include the Approval Matrix and ETB-to-NTB scenarios.
+Could you please share the output of the below query?
 
-Kindly review the updated FSD and arrange for sign-off.
+This will help us investigate the default settings of the user executing the procedure, particularly whether the `QUOTED_IDENTIFIER` setting is enabled for that user.
+
+In the lower environment, this setting is enabled by default. Since `QUOTED_IDENTIFIER` was not explicitly specified in the procedure, we would like to verify whether the same setting is enabled for the user executing it.
+
+Thanks.
