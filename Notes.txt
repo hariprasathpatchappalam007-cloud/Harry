@@ -1,7 +1,5 @@
-Dear Abas,
+Dear Omer,
 
-As the RTB team does not have access to the procedure, we are unable to check the quote identifier.
-
-Could you please execute the below query and share the results with us?
+This is fine. The system will consider the amount specified in the Net Amount field in the grid, and the same amount will be reflected in the offer letter.
 
 Thanks.
