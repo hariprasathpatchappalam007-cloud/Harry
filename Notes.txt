@@ -1,9 +1,9 @@
-Dear Shuaib,
+Dear Aswathi,
 
-The Archival job is failing in Production due to the missing `SET QUOTED_IDENTIFIER ON` statement in the attached procedure.
+The ETL team has shared the data dump containing the details of customers who will receive Advanced EMI SMS notifications for the 5-day period (T+3 to T+7), covering 28th December to 1st January.
 
-The root cause is explained in the email below. I have attached the updated procedure with this setting added.
+Since the query was executed today, the data reflects the above date range.
 
-Could you please review and approve its execution in Production to resolve the issue?
+Kindly validate the data and let us know if you need any clarification.
 
-Thank you.
+Thanks.
